@@ -84,6 +84,9 @@ pub fn files_main<H: FilesHost + PopupHost + 'static>(
             .child(el().h(20.0).center().child(text(opencode_i18n::t!("plugin.file.selectToOpen")).font(UI).color(p.muted)));
     };
 
+    if let Some(editor) = s.workspace_editor(p, session_id, path) {
+        return editor;
+    }
     let doc = ws.docs.get(path);
     if let Some(d) = doc {
         ws.diagram.prepare(session_id, path, d, p);
@@ -147,6 +150,7 @@ pub fn files_main<H: FilesHost + PopupHost + 'static>(
         .hover_group_focus()
         .hover_motion(INSTANT, INSTANT)
         .child(crumb)
+        .children(doc.filter(|d| d.content().is_text()).and_then(|_| s.edit_file_button(p, session_id, path)))
         .children(
             picture
                 .filter(|_| s.files().stage_size.get()[0] > META_MIN_W)
@@ -239,6 +243,9 @@ pub fn code_area<H: FilesHost + PopupHost + 'static>(
     artifact: bool,
     notes: Option<Rc<dyn LineNotes<H>>>,
 ) -> El {
+    if let Some(editor) = s.workspace_editor(p, session_id, path) {
+        return editor;
+    }
     let doc = ws.docs.get(path);
     if let Some(d) = doc {
         ws.diagram.prepare(session_id, path, d, p);
@@ -261,6 +268,9 @@ pub fn code_area<H: FilesHost + PopupHost + 'static>(
                 && clip.is_none()
                 && plugin_view.is_none()
                 && doc.is_some_and(|d| d.content().is_text()));
+        // The upstream artifact toolbar handles previews (gui-plugins/src/file/artifact-toolbar.tsx).
+        // qcode also offers local source editing for text documents.
+        let edit = doc.filter(|d| d.content().is_text()).and_then(|_| s.edit_file_button(p, session_id, path));
         let meta = picture
             .filter(|_| s.files().stage_size.get()[0] > META_MIN_W)
             .map(|img| img.meta());
@@ -279,13 +289,14 @@ pub fn code_area<H: FilesHost + PopupHost + 'static>(
                 previewable,
                 source,
                 menu_open,
+                edit.is_some(),
                 &meta,
             )
                 .hash(&mut h);
             h.finish()
         };
         out = out.child(rune::memo("files-artifact-toolbar", tb_hash, || {
-            artifact_toolbar::<H>(p, session_id, root, path, rendered, previewable, source, menu_open, meta)
+            artifact_toolbar::<H>(p, session_id, root, path, rendered, previewable, source, menu_open, meta, edit)
         }));
     }
     // Pierre's bar floats over the view it searches, rendered or source.

@@ -29,6 +29,8 @@ pub(crate) mod move_recovery;
 pub(crate) mod inbox;
 mod narrow;
 mod narrow_story;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod opening;
 mod peek_story;
 mod rhythm_stories;
 mod session;
@@ -150,6 +152,8 @@ pub fn app(s: &App, cx: &mut Cx<App>) -> El {
         None => shell(s, cx),
     };
     inner = inner.children(s.kernel.overlay_dispatcher.render_all(s, cx));
+    #[cfg(not(target_arch = "wasm32"))]
+    let opening = opening::layer(s, &p, cx);
     let root = el().key("zoom");
     // The app keeps clear of the safe area and the window's colour runs under it to the screen's
     // edge; the shell's surfaces reach under the side and bottom insets themselves (`shell`).
@@ -158,15 +162,29 @@ pub fn app(s: &App, cx: &mut Cx<App>) -> El {
     // Arabic, Hebrew, Persian, Urdu… mirror the whole window, as Desktop's `dir` on the
     // document root does (`language.tsx:397`); the caption buttons Rune draws stay put.
     let root = root.dir(ui_direction());
-    root.on_key_preview(|s: &mut App, ev, tx| {
+    let root = root.on_key_preview(|s: &mut App, ev, tx| {
             s.inbox_focus.note_key(ev);
             crate::shell::navigation::note_key_preview(s, ev, tx);
+            #[cfg(not(target_arch = "wasm32"))]
+            if opening::dismiss(s) {
+                tx.local_only();
+            } else {
+                tx.live_only();
+            }
+            #[cfg(target_arch = "wasm32")]
             tx.live_only();
             false
         })
         .on_any_press(|s: &mut App, _, _, tx| {
             s.inbox_focus.note_pointer();
             *crate::shell::navigation::state(s).deferred_focus.borrow_mut() = crate::shell::navigation::DeferredFocus::Idle;
+            #[cfg(not(target_arch = "wasm32"))]
+            if opening::dismiss(s) {
+                tx.local_only();
+            } else {
+                tx.live_only();
+            }
+            #[cfg(target_arch = "wasm32")]
             tx.live_only();
         })
         .on_key_up(|s: &mut App, ev, tx| crate::dictation::key_up(s, ev, tx))
@@ -209,7 +227,10 @@ pub fn app(s: &App, cx: &mut Cx<App>) -> El {
         .child(crate::glitch::wrap(s, el().key("zoomed").w_full().h_full().child(inner)))
         // Stays outside `OverlayDispatcher` and `glitch::wrap(zoomed(inner))`: the developer knobs
         // panel must draw above the paused glitch scrubber and outside the zoomed shell subtree.
-        .child(crate::knobs::layer(s))
+        .child(crate::knobs::layer(s));
+    #[cfg(not(target_arch = "wasm32"))]
+    let root = root.children(opening);
+    crate::stories::editor::stage(s, p, root, cx.window_size().0)
 }
 
 fn shell(s: &App, cx: &mut Cx<App>) -> El {

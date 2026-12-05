@@ -385,6 +385,10 @@ pub fn seed(
             next.mode = NavMode::Tabs;
             next.tab_position = TabPosition::Top;
         }
+        TabLayout::Projects => {
+            next.mode = NavMode::Sessions;
+            next.group_by = GroupBy::Project;
+        }
         TabLayout::Inbox => {
             next.mode = NavMode::Sessions;
             next.group_by = GroupBy::Status;

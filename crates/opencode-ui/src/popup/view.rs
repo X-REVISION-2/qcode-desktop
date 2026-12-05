@@ -72,7 +72,7 @@ pub fn view<S: PopupHost + 'static>(s: &S, p: &Pal) -> Vec<El> {
     if shown.menu.look == Look::Standard {
         let hair = s.hairline();
         let first = shown.subs.first().copied();
-        layer.push(popover::place(s.knobs(), standard::root::<S>(p, &shown.menu, shown.active, first, hair), &anchor, side, align, gap));
+        layer.push(popover::place(s.knobs(), s.popup_surface(standard::root::<S>(p, &shown.menu, shown.active, first, hair)), &anchor, side, align, gap));
         let sub = first.and_then(|o| Some((o, shown.menu.entries.get(o.at)?)));
         if let Some((o, Entry::Sub(sub))) = sub {
             layer.push(popover::place(s.knobs(), standard::sub::<S>(p, &sub.menu, o.active, hair), &row_key(&sub.id), Side::Right, Align::Start, 0.0));
@@ -99,7 +99,7 @@ pub fn view<S: PopupHost + 'static>(s: &S, p: &Pal) -> Vec<El> {
     // placement in a right-to-left page: the card then sits 4 past its trigger's right edge.
     let shift = if opencode_i18n::direction() == opencode_i18n::Direction::Rtl { 4.0 } else { -4.0 };
     let menu = if shown.menu.card && !at_point { menu.offset(shift, 0.0).offset_motion(rune::Anim::INSTANT) } else { menu };
-    layer.push(popover::place(s.knobs(), menu, &anchor, side, align, gap));
+    layer.push(popover::place(s.knobs(), s.popup_surface(menu), &anchor, side, align, gap));
     // Each open submenu beside its row, 4 off it (`Menu.Sub gutter={4}`) unless it says.
     let mut parent = listed;
     for (k, o) in shown.subs.iter().enumerate() {

@@ -2,7 +2,7 @@
 //! when the pointer comes near; dragging them pulls the lodger and a single corner pin out on a
 //! stretchy neck; pull far enough and the pin sets off the pin board. From its perch beside the
 //! board it can be carried back into the hole, tapped to hop, or dropped on the composer to play.
-//! Lengths are the logo's 234x42 units; the stage maps them to panel points.
+//! The stage maps wordmark units to panel points.
 
 mod steps;
 pub mod render;
@@ -10,19 +10,24 @@ pub mod render;
 use super::wordmark::{self, Event, State};
 use super::{FrameLoop, FrameLoopEvent};
 
-pub const W: f64 = 234.0;
-pub const HOLE: [f64; 2] = [222.0, 15.0];
-pub const REST: [f64; 2] = [222.0, 21.0];
-pub const PIN_SLOT: [f64; 2] = [226.5, 10.5];
+use opencode_ui::qcode_wordmark::{ADVANCE, FINAL_LETTER, PITCH, STARTER_COLUMN, WIDTH};
+
+pub const W: f64 = WIDTH;
+pub const HOLE: [f64; 2] = [FINAL_LETTER + 12.0, 15.0];
+pub const REST: [f64; 2] = [HOLE[0], 21.0];
+pub const PIN_SLOT: [f64; 2] = [(STARTER_COLUMN as f64 + 0.5) * PITCH, 10.5];
 pub const GROUND: f64 = 36.0;
-pub const HOME: f64 = 246.0;
+pub const HOME: f64 = W + 12.0;
 const SLIP: f64 = 60.0;
 const HOLE_MAGNET: f64 = 24.0;
 /// A blink (`blinkOnce`): the eyes close to a tenth and open again over 160 ms, eased in and out.
 pub const BLINK: f64 = 0.16;
 
 /// Each letter's bottom-centre pivot.
-pub const LETTER_CX: [f64; 8] = [12.0, 42.0, 72.0, 102.0, 132.0, 162.0, 192.0, 222.0];
+pub const LETTER_CX: [f64; 8] = [
+    12.0, 12.0, ADVANCE + 12.0, ADVANCE + 12.0,
+    2.0 * ADVANCE + 12.0, 2.0 * ADVANCE + 12.0, 3.0 * ADVANCE + 12.0, HOLE[0],
+];
 
 /// Everything the lodger draws, as `render` writes it (`c` in Desktop).
 #[derive(Clone, Copy, Debug)]

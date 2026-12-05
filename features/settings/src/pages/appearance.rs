@@ -288,7 +288,9 @@ pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
         ),
     ];
     let card = list(p, "appearance-list", super::rows(s, p, 20.0, rows));
-    page(p, "settings-appearance-page", header(p, t!("settings.general.section.appearance"), t!("settings.appearance.description")), card)
+    let sections = s.plugin_sections_for_page(p, "appearance");
+    let body = if sections.is_empty() { card } else { rune::col().w_full().gap(12.0).children(sections).child(card) };
+    page(p, "settings-appearance-page", header(p, t!("settings.general.section.appearance"), t!("settings.appearance.description")), body)
 }
 
 /// Text rendering's description, and what the choice falls back to here when it does.

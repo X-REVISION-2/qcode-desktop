@@ -113,6 +113,16 @@ pub trait FilesHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback {
     /// Marks files pane state dirty when interior-mutable state (reply link answers) changed.
     fn touch_files(&self) {}
 
+    /// The local editor, when it has taken over the file viewer.
+    fn workspace_editor(&self, _p: &Pal, _sid: &str, _path: &str) -> Option<El> {
+        None
+    }
+
+    /// The action that opens a source document for editing.
+    fn edit_file_button(&self, _p: &Pal, _sid: &str, _path: &str) -> Option<El> {
+        None
+    }
+
     /// Working directory of session `sid`, if loaded.
     fn session_directory(&self, sid: &str) -> Option<&str>;
     /// Pinned physical local working directory of session `sid` (resolved once on first encounter

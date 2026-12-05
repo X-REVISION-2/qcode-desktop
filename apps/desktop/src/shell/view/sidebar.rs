@@ -11,6 +11,7 @@ pub(crate) mod customized;
 mod menu;
 pub(crate) mod grouping;
 pub(crate) mod pinned_area;
+pub(crate) mod project_tree;
 pub(crate) mod recent;
 pub(crate) mod recent_view;
 pub(crate) mod pins;
@@ -191,6 +192,11 @@ pub(crate) fn sidebar(s: &App, p: &Pal) -> El {
         inner = inner.inert().a11y_hidden();
     }
     let aside = aside.w(if open { w } else { 0.0 } + GAP_ROOM);
+    let aside = if open && !peek_shown {
+        crate::stories::editor::surface(s, crate::stories::editor::SIDEBAR, aside)
+    } else {
+        aside
+    };
     if peek_shown {
         // Over the panel, which comes after it; the aside's clip would hide it.
         aside.child(inner.raise())
@@ -228,7 +234,7 @@ pub(super) fn region_inputs(s: &App, p: &Pal) -> impl std::hash::Hash {
         ),
         // Native gutters are measured after layout, outside Tracked state. A list must
         // rebuild once when its scrollbar appears/disappears, even if its rows are unchanged.
-        ["tab-groups-scroll", "customize-scroll", "recent-scroll", "consolidated-scroll",
+        ["tab-groups-scroll", "customize-scroll", "recent-scroll", "consolidated-scroll", project_tree::SCROLL_KEY,
             crate::tabs::sections::SCROLL_KEY, "inbox-scroll", "inbox-working-rows"]
             .map(|key| opencode_ui::scroller::gutter(key) > 0.0),
     )
@@ -353,8 +359,10 @@ fn actions(s: &App, p: &Pal, home: bool, new: impl Fn() -> El) -> Vec<El> {
             .matched(super::titlebar::NAV_AUTOMATIONS).matched_crop().motion(GLIDE)
             .on_press_tx(|s: &mut App, tx: &mut Tx| crate::automations::toggle(s, tx))
     };
-    let mut out = Vec::with_capacity(4);
-    if s.settings.navigation_prototype() {
+    let mut out = Vec::with_capacity(5);
+    if s.nav_surface() == crate::tabs::actions::NavSurface::ProjectTree {
+        out.extend([new(), home_row(), search(), automations(), settings()]);
+    } else if s.settings.navigation_prototype() {
         out.push(new());
         out.push(home_row());
         out.push(automations());
@@ -382,6 +390,7 @@ fn list(s: &App, p: &Pal) -> El {
         // (`shell-active-{id}`), which landing the list's changes at once would keep from flying.
         NavSurface::Inbox => super::inbox::inbox(s, p, (INSET_START, INSET_END)),
         // Experimental › Organize vertical sidebar: side tabs alone (`titlebar.tsx:814-826`).
+        NavSurface::ProjectTree => project_tree::view(s, p),
         NavSurface::Customize => customized::customized(s, p),
         NavSurface::Recent => recent::recent(s, p),
         NavSurface::ConsolidatedList => recent::recent_consolidated(s, p),

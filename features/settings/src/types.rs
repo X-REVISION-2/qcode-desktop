@@ -58,17 +58,20 @@ pub enum TabLayout {
     Horizontal,
     /// "Side tabs": a list in the sidebar.
     Vertical,
+    /// "Projects": a collapsible project and session tree.
+    Projects,
     /// "Inbox": the sidebar sorts sessions by what needs you.
     Inbox,
 }
 
 impl TabLayout {
-    pub const ALL: [TabLayout; 3] = [TabLayout::Horizontal, TabLayout::Vertical, TabLayout::Inbox];
+    pub const ALL: [TabLayout; 4] = [Self::Horizontal, Self::Projects, Self::Vertical, Self::Inbox];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Horizontal => "horizontal",
             Self::Vertical => "vertical",
+            Self::Projects => "projects",
             Self::Inbox => "inbox",
         }
     }
@@ -77,6 +80,7 @@ impl TabLayout {
         match self {
             Self::Horizontal => opencode_i18n::t!("settings.general.row.interfaceMode.top"),
             Self::Vertical => opencode_i18n::t!("settings.general.row.interfaceMode.side"),
+            Self::Projects => opencode_i18n::t!("home.projects"),
             Self::Inbox => opencode_i18n::t!("settings.general.row.interfaceMode.inbox"),
         }
     }
@@ -87,7 +91,7 @@ impl TabLayout {
 
     /// Side tabs and Inbox have a sidebar; top tabs have none, so ⇧⌘B does nothing there.
     pub fn has_sidebar(self) -> bool {
-        matches!(self, Self::Vertical | Self::Inbox)
+        matches!(self, Self::Vertical | Self::Projects | Self::Inbox)
     }
 }
 

@@ -499,6 +499,14 @@ pub fn run_native() {
             if let Some(frame) = telemetry::last_frame() { telemetry::drawn(rt.state.painted_session(), frame); }
             motion_log.frame(rt);
         })
+        .on_close_request(|s, tx| {
+            if files::editor::hold_close(s, tx) {
+                rune::CloseResponse::Defer
+            } else {
+                rune::CloseResponse::Close
+            }
+        })
+        .on_quit_request(files::editor::quit_request)
         .on_close(|s, _| {
             plugin_host::on_app_before_quit(Some(s));
             plugin_host::dispose_window(s, opencode_plugin_spec::DisposeReason::Quit);

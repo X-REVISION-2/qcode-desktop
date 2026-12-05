@@ -293,9 +293,24 @@ impl App {
     /// a rename and the peek first, so nothing is mid-gesture while the tabs fly.
     pub fn set_tab_layout(&mut self, layout: TabLayout, tx: &mut Tx) {
         if self.settings.tab_layout != layout {
-            self.change_settings(|s| s.tab_layout = layout);
+            self.change_settings(|s| {
+                if s.tab_layout == TabLayout::Projects && layout == TabLayout::Horizontal {
+                    // An explicit return to top tabs must also work when an experiment forces a sidebar.
+                    if s.new_navigation_enabled() {
+                        use crate::settings::new_navigation::{NavMode, TabPosition};
+                        s.new_navigation.mode = NavMode::Tabs;
+                        s.new_navigation.tab_position = TabPosition::Top;
+                    } else if s.navigation_prototype() {
+                        s.navigation = crate::settings::Navigation::Tabs;
+                    }
+                }
+                s.tab_layout = layout;
+            });
         }
         self.sync_tab_layout(tx);
+        if layout == TabLayout::Projects && !*self.sidebar_open {
+            self.toggle_sidebar(tx);
+        }
     }
 
     /// Reconciles the shell layout and Consolidated Tabs/List snapshot with current settings.
