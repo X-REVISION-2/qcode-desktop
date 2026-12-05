@@ -7,7 +7,7 @@ permissions:
   contents: read
 
 env:
-  OPENCODE_RUNE_VERSION: 0.1.0-native.1
+  OPENCODE_RUNE_VERSION: 0.1.0-beta.1
   OPENCODE_RUNE_BUILD_CHANNEL: stable
   OPENCODE_RUNE_WINDOW_TITLE: qcode Desktop
   OPENCODE_RUNE_APP_NAME: qcode Desktop
@@ -91,6 +91,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: windows-${{ matrix.arch }}
+      - name: Stamp version
+        shell: bash
+        run: apps/desktop/scripts/set-crate-version.sh "$PWD" "$OPENCODE_RUNE_VERSION"
       - name: Build setup and archives
         shell: pwsh
         run: apps/installer/scripts/package.ps1 -Out "$env:RUNNER_TEMP/out" -Arch ${{ matrix.arch }}
