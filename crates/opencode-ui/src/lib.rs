@@ -21,6 +21,7 @@ pub mod panel_chrome;
 pub mod popover;
 pub mod popup;
 pub mod prompt_history;
+pub mod qcode_wordmark;
 pub mod readability;
 pub mod provider_mark;
 pub mod roll;

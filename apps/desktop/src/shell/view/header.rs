@@ -209,7 +209,8 @@ fn fit(s: &App, info: Option<&SessionInfo>, proj: &str, worktree: Option<&str>, 
 /// and its 4 padding each side, the ⋯ button, a subagent's working ring, and the section's gaps
 /// (the header gap after them counts as one).
 fn title_width(s: &App, info: &SessionInfo) -> f32 {
-    let title = text_w(&title_of(info), CRUMB) + 8.0;
+    let (font, _) = crate::stories::editor::typography(s, crate::stories::editor::TITLE, CRUMB, Color::TRANSPARENT);
+    let title = text_w(&title_of(info), font) + 8.0;
     let root = info.parent.is_none();
     let more = if root { 28.0 } else { 0.0 };
     let working = if !root && s.subtree_running(&info.id) { 16.0 + 4.0 + 2.0 } else { 0.0 };
@@ -233,9 +234,13 @@ fn header_key(scope: &str) -> String {
 /// session's has Desktop's menu (a right-click, or the ⋯ button beside it) and renames when
 /// clicked; a subagent's is plain and takes at most 45% of the header.
 fn header_title(s: &App, p: &Pal, info: &SessionInfo) -> Vec<El> {
+    use crate::stories::editor;
+    let (font, ink) = editor::typography(s, editor::TITLE, CRUMB, p.text);
     if info.parent.is_some() {
         // The page's one level-1 heading, as official's `<h1>`.
-        return vec![text(title_of(info)).key("title").role("heading").level(1).font(CRUMB).color(p.text).truncate_fade().px(4.0).py(6.0).shrink().min_w(0.0).dir(rune::Direction::Auto)];
+        let title = text(title_of(info)).key("title").role("heading").level(1).font(font).color(ink)
+            .truncate_fade().px(4.0).py(6.0).shrink().min_w(0.0).dir(rune::Direction::Auto);
+        return vec![editor::surface(s, editor::TITLE, title)];
     }
     let target = Target::on(crate::servers::runtime::active(s), &info.id, Spot::Header);
     let marked = s.kernel.slots.get(&crate::session_menu::MENUS).on.as_ref() == Some(&target);
@@ -255,9 +260,9 @@ fn header_title(s: &App, p: &Pal, info: &SessionInfo) -> Vec<El> {
                 })
                 // While the server generates a new title the present one shimmers (`message-timeline.tsx:702-704`).
                 .child(if s.kernel.slots.get(&crate::session_menu::MENUS).generating(crate::servers::runtime::active(s), &info.id) {
-                    session_view::working::shimmer(s, p, &title_of(info), CRUMB).key("title-generating")
+                    session_view::working::shimmer(s, p, &title_of(info), font).key("title-generating")
                 } else {
-                    crate::title_change::title(&s.diag.knobs, &format!("title-{}", info.id), title_of(info), CRUMB, p.text)
+                    crate::title_change::title(&s.diag.knobs, &format!("title-{}", info.id), title_of(info), font, ink)
                 });
             let t = row().key("title").dir(rune::Direction::Auto).role("heading").level(1).label(title_of(info)).min_w(0.0).shrink().child(b);
             crate::session_menu::on(t, target)
@@ -269,5 +274,5 @@ fn header_title(s: &App, p: &Pal, info: &SessionInfo) -> Vec<El> {
         .menu_button("header-more", move |s: &mut App, tx: &mut Tx| crate::session_menu::open(s, dots_target.clone(), "header-more", tx))
         .child(icon(&ic::OUTLINE_DOTS, 16.0).color(if marked { p.icon } else { p.icon_muted }));
     let dots = if marked { dots.fill(p.pressed) } else { dots.hover(p.hover).press(p.pressed) };
-    vec![title, dots]
+    vec![editor::surface(s, editor::TITLE, title), dots]
 }

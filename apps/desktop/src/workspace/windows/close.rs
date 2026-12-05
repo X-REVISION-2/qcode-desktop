@@ -74,6 +74,9 @@ impl App {
         let others = self.other_windows();
         match close_window(others, cfg!(target_os = "macos")) {
             CloseWindow::Close => {
+                if crate::files::editor::hold_close(self, tx) {
+                    return;
+                }
                 #[cfg(not(target_arch = "wasm32"))]
                 if !cfg!(target_os = "macos") && !others && crate::background_notice::holds_quit(self, tx) {
                     return;
@@ -107,7 +110,11 @@ impl App {
         let id = self.window.id.clone();
         let others: Vec<_> = OPEN.with(|o| o.borrow().iter().filter(|w| w.id != id && (w.life.saved() || w.life.is_settings())).map(|w| w.app.clone()).collect());
         for app in others {
-            app.close();
+            app.update(|s, tx| {
+                if !crate::files::editor::hold_close(s, tx) {
+                    tx.close_window();
+                }
+            });
         }
         match self.app_handle() {
             Some(app) if cfg!(target_os = "macos") && !rune::quitting() => {
@@ -124,7 +131,11 @@ impl App {
                 self.sync_visible_browser_tabs();
                 app.hide();
             }
-            _ => tx.close_window(),
+            _ => {
+                if !crate::files::editor::hold_close(self, tx) {
+                    tx.close_window();
+                }
+            }
         }
     }
     /// A menu item acts in this window: one the last ⇧⌘W hid comes back first. True when it did.

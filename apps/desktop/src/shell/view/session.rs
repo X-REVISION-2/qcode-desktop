@@ -118,6 +118,7 @@ pub(super) fn session_body(s: &App, p: &Pal, id: &str, page: El, with_header: bo
             col().key("timeline-area").grow(1.0).w_full().children(head)
         }
     };
+    let timeline = crate::stories::editor::surface(s, crate::stories::editor::TIMELINE, timeline);
     let mut page = page
         .on_layout_tx(|s: &mut App, r: [f32; 4], tx: &mut Tx| {
             s.kernel.slots.get_mut(&crate::message_nav::MESSAGE_NAV).page = Some(r);

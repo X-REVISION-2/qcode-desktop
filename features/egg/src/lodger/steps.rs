@@ -1,6 +1,9 @@
 //! The lodger's timed moves, frame by frame (`wordmark.tsx` `dragOut` through `hop`).
 
 use super::super::sound::Cue;
+use opencode_ui::qcode_wordmark::STARTER_COLUMN;
+
+use super::super::pins::COLS;
 use super::super::wordmark::{Event, Phase, State};
 use super::*;
 
@@ -83,7 +86,7 @@ impl Lodger {
         }
         s.send(Event::Settled { phase: Phase::Snap });
         self.rest_hidden();
-        s.sound(Cue::Slot { column: 70.0, columns: 78.0, x: self.c.x, width: W }, self.now);
+        s.sound(Cue::Slot { column: COLS - 8.0, columns: COLS, x: self.c.x, width: W }, self.now);
         self.blink_once();
     }
 
@@ -117,7 +120,7 @@ impl Lodger {
             self.land(0.38, s);
         }
         if land[2] {
-            s.sound(Cue::Slot { column: 75.0, columns: 78.0, x: PIN_SLOT[0], width: W }, self.now);
+            s.sound(Cue::Slot { column: STARTER_COLUMN as f64, columns: COLS, x: PIN_SLOT[0], width: W }, self.now);
         }
         if land[3] {
             self.land(0.32, s);
@@ -284,7 +287,7 @@ impl Lodger {
         let mut ran = [false; 2];
         let reached = run_cues(&SLOT_PACK, cue, t, |i| ran[i] = true);
         if ran[0] {
-            s.sound(Cue::Slot { column: 75.0, columns: 78.0, x: HOLE[0], width: W }, self.now);
+            s.sound(Cue::Slot { column: STARTER_COLUMN as f64, columns: COLS, x: HOLE[0], width: W }, self.now);
         }
         if ran[1] {
             self.blink_once();

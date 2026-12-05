@@ -405,6 +405,7 @@ pub fn version(app: &App, session: &str) -> u64 {
         let mut docs: Vec<_> = w.docs.iter().collect();
         docs.sort_by(|a, b| a.0.cmp(b.0));
         for (path, d) in docs {
+            crate::files::editor::version(app, session, path, &mut h);
             (
                 path,
                 d.rev,
@@ -491,6 +492,7 @@ pub fn tree_version(app: &App, session: &str) -> u64 {
 /// One open file's version (`Dep::FilesDoc`): its text, find bar, scroll, markdown and media.
 pub fn doc_version(app: &App, session: &str, path: &str) -> u64 {
     let mut h = std::hash::DefaultHasher::new();
+    crate::files::editor::version(app, session, path, &mut h);
     if let Some(w) = app.kernel.slots.get(&crate::files::FILES).sessions.get(session) {
         if let Some(d) = w.docs.get(path) {
             (
