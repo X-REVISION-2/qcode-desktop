@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds OpenCode (Rune).app (anomaly.opencode-rune by default) into OUT, ad-hoc signed, for the
-# OpenCode (Rune) release and PR workflows. opencode-rune-sign-macos.sh signs it with the
+# Builds qcode Desktop.app (anomaly.opencode-rune by default) into OUT, ad-hoc signed, for the
+# qcode Desktop release and PR workflows. opencode-rune-sign-macos.sh signs it with the
 # Developer ID afterwards. Local dev installs (anomaly.opencode-rune.dev) use
 # apps/desktop/scripts/bundle.sh and are never touched here.
 #
@@ -9,7 +9,7 @@
 # Environment:
 #   OPENCODE_RUNE_VERSION        (stamped into apps/desktop/Cargo.toml first)
 #   OPENCODE_RUNE_BUILD_CHANNEL  (compiled in; `opencode-desktop --version` prints both)
-#   OPENCODE_RUNE_APP_NAME       (default: "OpenCode (Rune)")
+#   OPENCODE_RUNE_APP_NAME       (default: "qcode Desktop")
 #   OPENCODE_RUNE_BUNDLE_ID      (default: "anomaly.opencode-rune")
 #   OPENCODE_RUNE_ICON           (default: "$ROOT/apps/desktop/assets/icon.icns")
 #   OPENCODE_RUNE_URL_SCHEME     (default: "opencode-rune")
@@ -38,7 +38,7 @@ OUT=${1:?usage: build-app.sh OUT}
 : "${OPENCODE_RUNE_VERSION:?Set OPENCODE_RUNE_VERSION}"
 : "${OPENCODE_RUNE_BUILD_CHANNEL:?Set OPENCODE_RUNE_BUILD_CHANNEL}"
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
-APP_NAME=${OPENCODE_RUNE_APP_NAME:-OpenCode (Rune)}
+APP_NAME=${OPENCODE_RUNE_APP_NAME:-qcode Desktop}
 BUNDLE_ID=${OPENCODE_RUNE_BUNDLE_ID:-anomaly.opencode-rune}
 ICON_PATH=${OPENCODE_RUNE_ICON:-$ROOT/apps/desktop/assets/icon.icns}
 URL_SCHEME=${OPENCODE_RUNE_URL_SCHEME:-opencode-rune}
@@ -283,16 +283,16 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>$ESC_ID</string><key>CFBundleURLSchemes</key><array><string>$ESC_SCHEME</string></array></dict></array>
-  <key>NSMicrophoneUsageDescription</key><string>OpenCode (Rune) uses the microphone when you dictate prompts or join voice sessions.</string>
+  <key>NSMicrophoneUsageDescription</key><string>qcode Desktop uses the microphone when you dictate prompts or join voice sessions.</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
   <key>NSHumanReadableCopyright</key><string>Copyright © $(date +%Y) OpenCode</string>
   <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
-  <key>NSDesktopFolderUsageDescription</key><string>OpenCode (Rune) uses files on your Desktop for projects you open and commands you run there.</string>
-  <key>NSDocumentsFolderUsageDescription</key><string>OpenCode (Rune) uses files in your Documents folder for projects you open and commands you run there.</string>
-  <key>NSDownloadsFolderUsageDescription</key><string>OpenCode (Rune) uses files in your Downloads folder for projects you open and commands you run there.</string>
-  <key>NSNetworkVolumesUsageDescription</key><string>OpenCode (Rune) uses files on network volumes for projects you open and commands you run there.</string>
-  <key>NSRemovableVolumesUsageDescription</key><string>OpenCode (Rune) uses files on removable volumes for projects you open and commands you run there.</string>
+  <key>NSDesktopFolderUsageDescription</key><string>qcode Desktop uses files on your Desktop for projects you open and commands you run there.</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>qcode Desktop uses files in your Documents folder for projects you open and commands you run there.</string>
+  <key>NSDownloadsFolderUsageDescription</key><string>qcode Desktop uses files in your Downloads folder for projects you open and commands you run there.</string>
+  <key>NSNetworkVolumesUsageDescription</key><string>qcode Desktop uses files on network volumes for projects you open and commands you run there.</string>
+  <key>NSRemovableVolumesUsageDescription</key><string>qcode Desktop uses files on removable volumes for projects you open and commands you run there.</string>
 </dict></plist>
 PLIST
 plutil -lint "$APP/Contents/Info.plist" >/dev/null

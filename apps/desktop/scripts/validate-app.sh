@@ -1,20 +1,20 @@
 #!/bin/sh
-# Checks a signed OpenCode (Rune).app: its Info.plist, --version output, Developer ID signature,
+# Checks a signed qcode Desktop.app: its Info.plist, --version output, Developer ID signature,
 # signing team, hardened runtime, and entitlements.
-#   apps/desktop/scripts/validate-app.sh "<OpenCode (Rune).app>" <version> <channel>
+#   apps/desktop/scripts/validate-app.sh "<qcode Desktop.app>" <version> <channel>
 set -eu
 
 [ "$#" -eq 3 ] || { echo "Usage: $0 <App.app> <version> <channel>" >&2; exit 1; }
 bundle=$1
 version=$2
 channel=$3
-expected_name=${OPENCODE_RUNE_APP_NAME:-OpenCode (Rune)}
+expected_name=${OPENCODE_RUNE_APP_NAME:-qcode Desktop}
 expected_id=${OPENCODE_RUNE_BUNDLE_ID:-anomaly.opencode-rune}
 team_id=${SEER_TEAM_ID:?Set SEER_TEAM_ID to the Apple Developer signing team}
 plist="$bundle/Contents/Info.plist"
 
 fail() {
-  echo "OpenCode (Rune).app validation failed: $*" >&2
+  echo "qcode Desktop.app validation failed: $*" >&2
   exit 1
 }
 
@@ -56,7 +56,7 @@ printf '%s\n' "$signature" | grep -Eq 'flags=.*runtime' || fail "not signed with
 entitlements=$(codesign -d --entitlements - "$bundle" 2>/dev/null)
 printf '%s\n' "$entitlements" | grep -Fq 'com.apple.security.device.audio-input' || fail "microphone entitlement is missing"
 if printf '%s\n' "$entitlements" | grep -Fq 'com.apple.security.app-sandbox'; then
-  fail "OpenCode (Rune) must not be sandboxed"
+  fail "qcode Desktop must not be sandboxed"
 fi
 
 echo "$bundle"

@@ -93,7 +93,7 @@ mkdir -p "$root/usr/share/applications"
 cat > "$root/usr/$desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=OpenCode (Rune)
+Name=qcode Desktop
 Exec=opencode-rune %u
 Icon=opencode-rune
 StartupWMClass=opencode-rune
@@ -190,12 +190,12 @@ cat > "$work/app.spec" <<EOF
 Name: opencode-rune
 Version: $pkg_version
 Release: 1
-Summary: OpenCode (Rune) desktop client
+Summary: qcode Desktop desktop client
 License: MIT
 Requires: libxkbcommon, fontconfig
 
 %description
-OpenCode (Rune) native desktop client.
+qcode Desktop native desktop client.
 
 %install
 mkdir -p "%{buildroot}"
@@ -263,7 +263,7 @@ Version: $pkg_version
 Architecture: $deb_arch
 Maintainer: Anomaly <support@opencode.ai>
 Depends: libc6, libgcc-s1, libstdc++6, libasound2, libfontconfig1, libxkbcommon0, libwayland-client0, libx11-6
-Description: OpenCode (Rune) native desktop client
+Description: qcode Desktop native desktop client
 EOF
 cat > "$root/DEBIAN/postinst" <<'EOF'
 #!/bin/sh

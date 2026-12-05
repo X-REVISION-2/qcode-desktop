@@ -5,8 +5,8 @@ pub const EXE: &str = "opencode-desktop.exe";
 /// Who Apps & features and the exe's version resource (CompanyName) say made the app: `OpenCode`,
 /// as OpenCode Desktop shows in both. A display name only; the signature the updater trusts is
 /// the certificate's (`updater::windows::EXPECTED_PUBLISHER` in the app).
-pub const PUBLISHER: &str = "OpenCode";
-pub const HOMEPAGE: &str = "https://opencode.ai";
+pub const PUBLISHER: &str = "qcode";
+pub const HOMEPAGE: &str = "https://github.com/X-REVISION-2/qcode-desktop";
 /// The scheme OpenCode Desktop registers. The install takes it too, so `opencode://open?project=…`
 /// opens the project here; OpenCode Desktop takes it back each time it starts.
 pub const OPENCODE_SCHEME: &str = "opencode";
@@ -31,9 +31,9 @@ pub fn side_by_side(channel: Option<&str>) -> Option<&'static str> {
 /// install folders and Apps & features entries differ from dev's.
 pub fn default_name(channel: Option<&str>) -> &'static str {
     match side_by_side(channel) {
-        Some("stable") => "OpenCode (Rune) Stable",
-        Some(_) => "OpenCode (Rune) Beta",
-        None => "OpenCode (Rune)",
+        Some("stable") => "qcode Desktop Stable",
+        Some(_) => "qcode Desktop Beta",
+        None => "qcode Desktop",
     }
 }
 
