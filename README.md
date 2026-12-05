@@ -4,6 +4,18 @@ qcode Desktop is a native coding-agent interface built on [OpenCode Rune](https:
 
 This branch is an early native port. It retains Rune's interactive wordmark, native terminal, browser and session interface. Its automatic updater is disabled until a qcode release feed is available. Some provider, server and translated text still uses upstream names.
 
+## Screenshots
+
+The new-session screen, home screen, and coding sessions, shown with sample data:
+
+![qcode Desktop new session with the qcode logo and message composer](docs/assets/qcode-new-session.png)
+
+![qcode Desktop home screen with projects and recent sessions](docs/assets/qcode-home.png)
+
+![qcode Desktop coding session showing a response, code, and the message composer](docs/assets/qcode-session.png)
+
+![qcode Desktop coding session with sidebar navigation](docs/assets/qcode-sidebar.png)
+
 ## Run from source
 
 Install the Rust toolchain specified by `rust-toolchain.toml` and the platform dependencies described in [the upstream README](docs/UPSTREAM-README.md), then run:
