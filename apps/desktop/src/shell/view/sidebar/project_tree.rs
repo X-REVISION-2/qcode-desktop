@@ -232,8 +232,8 @@ pub(super) fn view(s: &App, p: &Pal) -> El {
         .shrink()
         .min_h(0.0)
         .gap(4.0)
-        .child(header)
-        .child(scroll)
+        .child(crate::stories::editor::part(s, "sidebar.project_header", header))
+        .child(crate::stories::editor::part(s, "sidebar.project_list", scroll))
 }
 
 fn branch_view(s: &App, p: &Pal, branch: &Branch<'_>, current: Option<&str>) -> El {

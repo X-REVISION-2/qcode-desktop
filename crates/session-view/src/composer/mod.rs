@@ -235,6 +235,9 @@ fn named_prompt<S: ComposerHost>(s: &S, prompt: El) -> El {
     prompt.label_static(opencode_i18n::t!("ui.promptInput.label")).active_descendant(s.composer_active_option().unwrap_or_default())
 }
 pub trait ComposerHost: TimelineHost {
+    /// Customize a composer component before layout.
+    fn composer_component(&self, _name: &str, node: El) -> El { node }
+    fn composer_prompt_style(&self, font: TextStyle, color: Color) -> (TextStyle, Color) { (font, color) }
     fn composer_edit(&self) -> &TextEdit;
     fn composer_edit_mut(&mut self) -> &mut TextEdit;
 
@@ -529,7 +532,7 @@ pub fn composer_in<S: ComposerHost>(s: &S, p: &Pal, scope: &str) -> El {
     let submit = (!docked).then(|| {
         let live = ready || stop || s.composer_dictating();
         let label = if stop { opencode_i18n::t!("ui.promptInput.stop") } else { opencode_i18n::t!("ui.promptInput.send") };
-        let b = submit_button(p, live).label(label).child(glyph.color(p.q.submit_text).transition(stop_glyph_swap()));
+        let b = s.composer_component("composer.submit", submit_button(p, live).label(label).child(glyph.color(p.q.submit_text).transition(stop_glyph_swap())));
         // Official `<Tooltip placement="top" inactive={!stopping && disabled}>` and
         // `tabIndex={mode === "normal" ? undefined : -1}` (`editor.tsx:1546-1569`).
         if live {
@@ -607,7 +610,7 @@ pub fn composer_in<S: ComposerHost>(s: &S, p: &Pal, scope: &str) -> El {
             // Shell mode sends no attachments, so it shows none (`editor.tsx:272`).
             .children(if s.composer_shell_mode() { None } else { attachments::chips(s, p) })
             .child(
-                col()
+                s.composer_component("composer.editor", col()
                     .key("editor")
                     .transition(s.composer_face_transition())
                     .w_full()
@@ -657,11 +660,12 @@ pub fn composer_in<S: ComposerHost>(s: &S, p: &Pal, scope: &str) -> El {
                                     // rest. A node fades only its descendants (Rune's
                                     // `paint/build/finish.rs`), so the fade sits on a wrapper; the
                                     // ghost text beside it and the scroll bar stay whole.
+                                    let (prompt_font, prompt_color) = s.composer_prompt_style(if s.composer_shell_mode() { SHELL_PROMPT } else { PROMPT }, p.text);
                                     col().key("editor-pad").w_full().pr(SCROLLBAR).child(col().key("prompt-clip").w_full().clip_fade_linear(0.0, 0.0, 0.0, 8.0).child(
-                                        named_prompt(s, prompt_dir(
+                                        s.composer_component("composer.prompt", named_prompt(s, prompt_dir(
                                             crate::style::field(
                                                 s.composer_edit(),
-                                                if s.composer_shell_mode() { SHELL_PROMPT } else { PROMPT },
+                                                prompt_font,
                                             ),
                                             s.composer_shell_mode(),
                                         )
@@ -673,7 +677,7 @@ pub fn composer_in<S: ComposerHost>(s: &S, p: &Pal, scope: &str) -> El {
                                         .pr(12.0 - SCROLLBAR)
                                         .pt(16.0)
                                         .pb(8.0)
-                                        .color(p.text)
+                                        .color(prompt_color)
                                         .w_full()
                                         .min_h(20.0 + 16.0 + 8.0)
                                         .animate_edit_layout()
@@ -695,14 +699,14 @@ pub fn composer_in<S: ComposerHost>(s: &S, p: &Pal, scope: &str) -> El {
                                             if !tx.key_repeat() {
                                                 s.composer_send(tx);
                                             }
-                                        }),
+                                        })),
                                     ))
                                     .children(ghost_overlay)
                                 },
-                    )),
+                    ))),
             )
             .children((!docked || !s.composer_shell_mode()).then(||
-                row()
+                s.composer_component("composer.toolbar", row()
                     .key("toolbar")
                     .transition(s.composer_face_transition())
                     // `editor.tsx:424-462`: 44 tall, 8 in, the pickers 2 apart.
@@ -713,7 +717,7 @@ pub fn composer_in<S: ComposerHost>(s: &S, p: &Pal, scope: &str) -> El {
                     .children(s.composer_toolbar_items(p, scope, busy && ready))
                     // The slot rides the composer's edge as a panel's spring moves it, as
                     // Desktop's follows the chat's width; the button's own swaps land at once.
-                    .children(submit.map(|b| el().key("submit-slot").size(28.0, 28.0).child(b)))
+                    .children(submit.map(|b| el().key("submit-slot").size(28.0, 28.0).child(b))))
             ))
             .children(s.composer_below_toolbar(p)),
     }

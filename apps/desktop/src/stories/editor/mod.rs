@@ -10,7 +10,7 @@ use crate::App;
 use model::{Field, Patch, Patches, Profile, Target};
 
 pub(crate) use model::{
-    COMPOSER, HOME, POPUP, SEARCH, SIDEBAR, TIMELINE, TITLE, surface, symbol, timeline_row, typography,
+    COMPOSER, HOME, POPUP, SEARCH, SIDEBAR, TIMELINE, TITLE, part, prompt_style, surface, symbol, timeline_row, typography,
 };
 pub(crate) use view::{settings, stage};
 

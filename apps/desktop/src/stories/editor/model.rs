@@ -54,6 +54,29 @@ pub(crate) const SEARCH: Target = Target {
     can_float: true,
 };
 
+const PARTS: &[Target] = &[
+    Target::surface("composer.editor", "Prompt editor", true),
+    Target { id: "composer.prompt", label: "Prompt text", kind: Kind::Text, live: true, can_float: true },
+    Target::surface("composer.toolbar", "Composer toolbar", true),
+    Target::surface("composer.submit", "Send button", true),
+    Target::surface("composer.add", "Add attachment button", true),
+    Target::surface("composer.agent", "Agent selector", true),
+    Target::surface("composer.model", "Model selector", true),
+    Target::surface("composer.effort", "Effort selector", true),
+    Target::surface("composer.speed", "Speed selector", true),
+    Target::surface("composer.microphone", "Dictation button", true),
+    Target::surface("sidebar.contents", "Sidebar contents", true),
+    Target::surface("sidebar.actions", "Sidebar actions", true),
+    Target::surface("sidebar.list", "Sidebar list", true),
+    Target::surface("sidebar.home", "Sidebar home button", true),
+    Target::surface("sidebar.search", "Sidebar search button", true),
+    Target::surface("sidebar.new", "New session button", true),
+    Target::surface("sidebar.settings", "Sidebar settings button", true),
+    Target::surface("sidebar.automations", "Sidebar automations button", true),
+    Target::surface("sidebar.project_header", "Project tree header", true),
+    Target::surface("sidebar.project_list", "Project tree list", true),
+];
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
     Surface,
@@ -88,6 +111,7 @@ pub(super) fn target(id: &str) -> Option<Target> {
     }
     [STAGE, COMPOSER, TIMELINE, SIDEBAR, TITLE, HOME, SEARCH, POPUP]
         .into_iter()
+        .chain(PARTS.iter().copied())
         .find(|target| target.id == id)
 }
 
@@ -507,4 +531,16 @@ pub(crate) fn symbol(s: &App, target: Target, original: &'static Icon, size: f32
     let patch = effective(editor, target, target.id, &editor.profile);
     let glyph = patch.get(Field::Glyph).and_then(glyph).unwrap_or(original);
     decorate(s, target, target.id, icon(glyph, size).color(tint), &patch)
+}
+
+/// Apply an override to a named Qcode component.
+pub(crate) fn part(s: &App, id: &str, node: El) -> El {
+    match target(id) {
+        Some(target) => surface(s, target, node),
+        None => node,
+    }
+}
+
+pub(crate) fn prompt_style(s: &App, font: rune::TextStyle, color: Color) -> (rune::TextStyle, Color) {
+    typography(s, target("composer.prompt").expect("prompt target"), font, color)
 }

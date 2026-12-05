@@ -260,6 +260,12 @@ impl ComposerHost for App {
     fn composer_border_underlay(&self) -> bool {
         matches!(*self.route, Route::Session { .. })
     }
+    fn composer_prompt_style(&self, font: TextStyle, color: Color) -> (TextStyle, Color) {
+        crate::stories::editor::prompt_style(self, font, color)
+    }
+    fn composer_component(&self, name: &str, node: El) -> El {
+        crate::stories::editor::part(self, name, node)
+    }
     fn composer_editing(&self) -> bool {
         self.queue_editing().is_some()
     }
@@ -273,10 +279,23 @@ impl ComposerHost for App {
         session_view::dock::bare(self)
     }
     fn composer_toolbar_items(&self, p: &Pal, scope: &str, queues: bool) -> Vec<El> {
-        if scope.is_empty() && self.composer_docked_actions() {
-            return session_view::pickers::view::triggers(self, p);
-        }
-        toolbar_items(self, p, scope, queues)
+        let items = if scope.is_empty() && self.composer_docked_actions() {
+            session_view::pickers::view::triggers(self, p)
+        } else {
+            toolbar_items(self, p, scope, queues)
+        };
+        items.into_iter().map(|node| {
+            let id = match node.key_ref().unwrap_or("") {
+                "add" | "add-menu" => "composer.add",
+                "agent" => "composer.agent",
+                "model" => "composer.model",
+                "effort" | "effort-slot" => "composer.effort",
+                "speed" => "composer.speed",
+                "dictation" | "mic" | "mic-slot" => "composer.microphone",
+                _ => "",
+            };
+            crate::stories::editor::part(self, id, node)
+        }).collect()
     }
     fn composer_below_toolbar(&self, p: &Pal) -> Option<El> {
         crate::dictation::status(self, p)
