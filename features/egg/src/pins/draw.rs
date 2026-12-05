@@ -48,13 +48,10 @@ pub type Rgba = [f64; 4];
 /// Theme colours (`readColors`).
 #[derive(Clone, Debug)]
 pub struct Colors {
-    side: [[Rgba; SHADES + 1]; 5],
     face: [[Rgba; SHADES + 1]; 5],
     socket_rim: Rgba,
     socket_floor: Rgba,
     pub shadow: Rgba,
-    highlight: Rgba,
-    lowlight: Rgba,
 }
 
 impl Colors {
@@ -66,13 +63,10 @@ impl Colors {
         let shades = |f: &dyn Fn(f64) -> [f64; 3]| std::array::from_fn(|i| color(f(i as f64 / SHADES as f64), 1.0));
         // Sides are the pin's own colour in shadow, so they stay darker than its face in either theme.
         Colors {
-            side: std::array::from_fn(|lv| shades(&|t| mix(black, levels[lv], 0.3 + 0.5 * t))),
             face: std::array::from_fn(|lv| shades(&|t| mix(levels[lv], brand, t * if lv == 1 { 0.4 } else { 0.85 }))),
             socket_rim: color(mix(bg, black, if dark { 0.6 } else { 0.16 }), 1.0),
             socket_floor: color(mix(bg, black, if dark { 0.35 } else { 0.08 }), 1.0),
             shadow: color(black, if dark { 0.3 } else { 0.12 }),
-            highlight: color([255.0; 3], 0.2),
-            lowlight: color(black, 0.2),
         }
     }
 }
@@ -245,35 +239,12 @@ impl Pins {
     fn flush(&self, quads: &mut Quads, band: &[usize], colors: &Colors, sgn: [f64; 2], o: [f64; 2], side: [usize; 2]) {
         let v = self.view;
         let (half, size) = (v.size / 2.0, v.size);
-        let [sx, sy] = sgn;
+        let _ = (sgn, side);
         let [ox, oy] = o;
-        for lv in 1..=3u8 {
-            for p in band.iter().map(|&i| &self.pins[i]).filter(|p| p.lv == lv) {
-                let fx = p.hx + ox * p.fd + sx * half;
-                quads.push(fx, p.hy + oy * p.fd - half, [ox * (p.bd - p.fd), oy * (p.bd - p.fd)], [0.0, size], colors.side[usize::from(lv)][side[0]]);
-            }
-            for p in band.iter().map(|&i| &self.pins[i]).filter(|p| p.lv == lv) {
-                let fy = p.hy + oy * p.fd + sy * half;
-                quads.push(p.hx + ox * p.fd - half, fy, [size, 0.0], [ox * (p.bd - p.fd), oy * (p.bd - p.fd)], colors.side[usize::from(lv)][side[1]]);
-            }
-        }
         for p in band.iter().map(|&i| &self.pins[i]) {
             quads.rect(p.hx + ox * p.fd - half, p.hy + oy * p.fd - half, size, size, colors.face[usize::from(p.lv)][shade_of(p.e.max(p.z))]);
         }
-        if size < 4.0 {
-            return;
-        }
-        // The lit and shaded edges are split at the corners so no pixel is tinted twice by one of them.
-        for p in band.iter().map(|&i| &self.pins[i]).filter(|p| p.lv != 1) {
-            let (x, y) = (p.hx + ox * p.fd - half, p.hy + oy * p.fd - half);
-            quads.rect(x, y, size, 1.0, colors.highlight);
-            quads.rect(x + size - 1.0, y + 1.0, 1.0, size - 1.0, colors.highlight);
-        }
-        for p in band.iter().map(|&i| &self.pins[i]).filter(|p| p.lv != 1) {
-            let (x, y) = (p.hx + ox * p.fd - half, p.hy + oy * p.fd - half);
-            quads.rect(x, y + size - 1.0, size, 1.0, colors.lowlight);
-            quads.rect(x, y, 1.0, size - 1.0, colors.lowlight);
-        }
+
     }
 
     /// Loose pins are extruded squares. Each visible side is lit by its own normal, so tumbling
@@ -288,18 +259,6 @@ impl Pins {
         for (j, c) in corners.iter_mut().enumerate() {
             let a = p.rot + std::f64::consts::FRAC_PI_4 + (j as f64 * std::f64::consts::PI) / 2.0;
             *c = [p.x + a.cos() * radius, p.y + a.sin() * radius];
-        }
-        let (ox, oy) = (self.tilt[0] * v.depth * scale, self.tilt[1] * v.depth * scale);
-        for j in 0..4 {
-            let [ax, ay] = corners[j];
-            let [bx, by] = corners[(j + 1) % 4];
-            let (nx, ny) = ((ax + bx) / 2.0 - p.x, (ay + by) / 2.0 - p.y);
-            if nx * self.tilt[0] + ny * self.tilt[1] <= 0.0 {
-                continue;
-            }
-            let n = match nx.hypot(ny) { 0.0 => 1.0, n => n };
-            let shade = js_round(((nx * LIGHT[0] + ny * LIGHT[1]) / n).max(0.0) * SHADES as f64) as usize;
-            layer.push(ax, ay, [bx - ax, by - ay], [ox, oy], colors.side[lv][shade]);
         }
         let [x, y] = corners[0];
         layer.push(x, y, [corners[1][0] - x, corners[1][1] - y], [corners[3][0] - x, corners[3][1] - y], colors.face[lv][shade_of(p.e)]);

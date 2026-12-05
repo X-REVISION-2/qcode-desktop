@@ -140,7 +140,11 @@ fn mid(out: &mut Vec<Shape>, live: &Live, p: &Pal, rect: [f32; 4], now: f64) {
             let (opacity, m) = d.letters[i];
             let a = opacity * 0.65;
             let color = if counter { premul(weak, a * weak_a) } else { premul(stem, a) };
-            out.push(axis_rect(stage.then(m), [x, y, w, h], color, RECT, [0.0; 4]));
+            for col in 0..(w / 3.0) as usize {
+                for row in 0..(h / 3.0) as usize {
+                    out.push(axis_rect(stage.then(m), [x + col as f64 * 3.0 + 0.6, y + row as f64 * 3.0 + 0.6, 1.8, 1.8], color, RECT, [0.0; 4]));
+                }
+            }
         }
         let (opacity, m) = d.letters[7];
         if d.notch * opacity > 0.0 {

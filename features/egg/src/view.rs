@@ -165,7 +165,11 @@ pub fn logo_at(k: f32, stem: rune::Color, weak: rune::Color) -> El {
     // A picture, as Desktop's SVG and canvas are: right to left doesn't mirror it.
     let mut logo = el().size(78.0 * 3.0 * k, 14.0 * 3.0 * k).dir(rune::Direction::Ltr);
     for (x, y, w, h, counter) in RECTS {
-        logo = logo.child(el().absolute(x * k, y * k).size(w * k, h * k).fill(if counter { weak } else { stem }));
+        for col in 0..(w / 3.0) as usize {
+            for row in 0..(h / 3.0) as usize {
+                logo = logo.child(el().absolute((x + col as f32 * 3.0 + 0.6) * k, (y + row as f32 * 3.0 + 0.6) * k).size(1.8 * k, 1.8 * k).fill(if counter { weak } else { stem }));
+            }
+        }
     }
     logo
 }
