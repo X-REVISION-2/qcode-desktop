@@ -184,19 +184,20 @@ fn build_about_page<H: SettingsHost + 'static>(s: &H, p: &Pal, others: u32, vers
 }
 
 /// The wordmark's letters, as `AnimatedWordmark` spells it: o p e n c o d e.
-const TARGET: [u8; 8] = [0, 1, 2, 3, 4, 0, 5, 2];
+const TARGET: [u8; 8] = [6, 4, 0, 5, 2, 0, 0, 0];
 /// The letters a scramble draws from: o, p, e, n, c, d.
-const CHOICES: u8 = 6;
+const CHOICES: u8 = 7;
 /// Each letter's rects in its 24 by 42 cell (`settings-about-letter-*`), `true` for its shadow.
 type LetterRect = (f32, f32, f32, f32, bool);
 
-const LETTERS: [&[LetterRect]; 6] = [
+const LETTERS: [&[LetterRect]; 7] = [
     &[(0., 6., 24., 6., false), (0., 12., 6., 24., false), (18., 12., 6., 24., false), (6., 30., 12., 6., false), (6., 18., 12., 12., true)],
     &[(0., 6., 24., 6., false), (0., 12., 6., 30., false), (18., 12., 6., 24., false), (6., 30., 12., 6., false), (6., 18., 12., 12., true)],
     &[(0., 6., 24., 6., false), (0., 12., 6., 24., false), (18., 12., 6., 12., false), (6., 18., 12., 6., false), (6., 30., 18., 6., false), (6., 24., 18., 6., true)],
     &[(0., 6., 18., 6., false), (0., 12., 6., 24., false), (18., 12., 6., 24., false), (6., 18., 12., 18., true)],
     &[(0., 6., 24., 6., false), (0., 12., 6., 18., false), (0., 30., 24., 6., false), (6., 18., 18., 12., true)],
     &[(0., 6., 18., 6., false), (18., 0., 6., 36., false), (0., 12., 6., 24., false), (6., 30., 12., 6., false), (6., 18., 12., 12., true)],
+    &[(0., 6., 24., 6., false), (0., 12., 6., 24., false), (18., 12., 6., 30., false), (6., 30., 12., 6., false), (6., 18., 12., 12., true)],
 ];
 /// A scramble's step (`tick * 75` ms).
 const TICK: f64 = 0.075;
@@ -242,7 +243,7 @@ impl Wordmark {
 
     /// Formats the current 8 letters as a string (for diagnostic traces).
     pub fn letters_string(&self) -> String {
-        const NAMES: [char; 6] = ['o', 'p', 'e', 'n', 'c', 'd'];
+        const NAMES: [char; 7] = ['o', 'p', 'e', 'n', 'c', 'd', 'q'];
         self.letters.iter().map(|&l| NAMES[usize::from(l) % NAMES.len()]).collect()
     }
 
@@ -340,11 +341,11 @@ pub fn poll(s: &mut dyn SettingsHost, now: f64, tx: &mut Tx) -> bool {
 /// flooring by 1 px at 1.5x scale).
 fn wordmark(letters: &[u8; 8], k: f32, stem: rune::Color, weak: rune::Color) -> El {
     let mut logo = el().size((234.0 * k).round(), (42.0 * k).round()).dir(rune::Direction::Ltr).pixel_snap(false);
-    for (i, &letter) in letters.iter().enumerate() {
+    for (i, &letter) in letters.iter().take(5).enumerate() {
         for &(x, y, w, h, shadow) in LETTERS[usize::from(letter) % LETTERS.len()] {
             logo = logo.child(
                 el().key(format!("l{i}-{x}-{y}-{w}-{h}"))
-                    .absolute((x + i as f32 * 30.0) * k, y * k)
+                    .absolute((x + [0.0, 48.0, 96.0, 150.0, 210.0][i]) * k, y * k)
                     .size(w * k, h * k)
                     .fill(if shadow { weak } else { stem }),
             );

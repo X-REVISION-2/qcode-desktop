@@ -355,7 +355,9 @@ pub fn start_decision() -> policy::Decision {
 }
 
 fn decide_now(rooted: bool, harness_writes: bool) -> policy::Decision {
-    policy::decide(policy::StartInputs { headless: rune::is_headless(), rooted, harness_writes, opt_in: feed::harness_opt_in() })
+    let _ = policy::decide(policy::StartInputs { headless: rune::is_headless(), rooted, harness_writes, opt_in: feed::harness_opt_in() });
+    // Never install an upstream OpenCode release over a qcode build.
+    policy::Decision::QcodeFeedUnavailable
 }
 
 /// True when the updater is suppressed for this process (headless, or an isolated scratch-root /

@@ -11,7 +11,7 @@ use opencode_kit::{client::Server, model::Message};
 use rune::Waker;
 use serde_json::Value;
 
-const STILL_TRYING: &str = "OpenCode isn't answering. Still trying.";
+const STILL_TRYING: &str = "The server isn't answering. Still trying.";
 const ENTRIES: usize = 12;
 const MEMORY_BYTES: usize = 64 << 20;
 pub const WARM: usize = 6;

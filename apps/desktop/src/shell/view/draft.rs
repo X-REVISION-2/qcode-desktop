@@ -27,6 +27,7 @@ pub(crate) fn draft_page(s: &App, p: &Pal, width: f32) -> El {
         .w_full()
         .max_w(880.0)
         .child(crate::egg::view::wordmark(s, p, width, above_h.map(|a| 48.0 + a), p.dark))
+        .child(row().w_full().justify_center().mt(8.0).child(text("Built on OpenCode").font(rune::TextStyle::new(11.0, 400.0)).color(p.muted)))
         .child(crate::egg::view::composer_wrap(s, wrap))
         .children((!after.is_empty()).then(|| col().key("plugin-draft-composer-after").w_full().mt(12.0).gap(8.0).children(after)));
     let above = match above_h {

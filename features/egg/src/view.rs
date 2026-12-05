@@ -135,15 +135,32 @@ pub fn wordmark<H: EggHost + 'static>(s: &H, p: &Pal, width: f32, top: Option<f3
 /// lower halves in `weak`.
 pub fn logo_at(k: f32, stem: rune::Color, weak: rune::Color) -> El {
     // x, y, w, h in the logo's 234x42 units; `true` for a counter's lower half.
-    const RECTS: [(f32, f32, f32, f32, bool); 40] = [
-        (0., 6., 24., 6., false), (0., 12., 6., 24., false), (18., 12., 6., 24., false), (6., 30., 12., 6., false), (6., 18., 12., 12., true),
-        (30., 6., 24., 6., false), (30., 12., 6., 30., false), (48., 12., 6., 24., false), (36., 30., 12., 6., false), (36., 18., 12., 12., true),
-        (60., 6., 24., 6., false), (60., 12., 6., 24., false), (78., 12., 6., 12., false), (66., 18., 12., 6., false), (66., 30., 18., 6., false), (66., 24., 18., 6., true),
-        (90., 6., 18., 6., false), (90., 12., 6., 24., false), (108., 12., 6., 24., false), (96., 18., 12., 18., true),
-        (120., 6., 24., 6., false), (120., 12., 6., 18., false), (120., 30., 24., 6., false), (126., 18., 18., 12., true),
-        (150., 6., 24., 6., false), (150., 12., 6., 24., false), (168., 12., 6., 24., false), (156., 30., 12., 6., false), (156., 18., 12., 12., true),
-        (180., 6., 18., 6., false), (198., 0., 6., 36., false), (180., 12., 6., 24., false), (186., 30., 12., 6., false), (186., 18., 12., 12., true),
-        (210., 6., 24., 6., false), (210., 12., 6., 24., false), (228., 12., 6., 12., false), (216., 18., 12., 6., false), (216., 30., 18., 6., false), (216., 24., 18., 6., true),
+    const RECTS: [(f32, f32, f32, f32, bool); 25] = [
+    (0., 6., 24., 6., false),
+    (0., 12., 6., 24., false),
+    (18., 12., 6., 30., false),
+    (6., 30., 12., 6., false),
+    (6., 18., 12., 12., true),
+    (48., 6., 24., 6., false),
+    (48., 12., 6., 18., false),
+    (48., 30., 24., 6., false),
+    (54., 18., 18., 12., true),
+    (96., 6., 24., 6., false),
+    (96., 12., 6., 24., false),
+    (114., 12., 6., 24., false),
+    (102., 30., 12., 6., false),
+    (102., 18., 12., 12., true),
+    (150., 6., 24., 6., false),
+    (150., 12., 6., 24., false),
+    (168., 0., 6., 36., false),
+    (156., 30., 12., 6., false),
+    (156., 18., 12., 12., true),
+    (210., 6., 24., 6., false),
+    (210., 12., 6., 24., false),
+    (228., 12., 6., 12., false),
+    (216., 18., 12., 6., false),
+    (216., 30., 18., 6., false),
+    (216., 24., 18., 6., true),
     ];
     // A picture, as Desktop's SVG and canvas are: right to left doesn't mirror it.
     let mut logo = el().size(78.0 * 3.0 * k, 14.0 * 3.0 * k).dir(rune::Direction::Ltr);
@@ -295,8 +312,8 @@ const SCORE: rune::TextStyle = rune::TextStyle::new(11.0, 400.0).mono().lh(16.0)
 pub fn letter_colors(p: &Pal) -> (rune::Color, rune::Color) {
     let hex = |h: &str| rune::color::hex(h).unwrap_or(rune::Color::BLACK);
     match (p.theme, p.dark) {
-        (0, true) => (hex("#7e7e7e"), hex("#343434")),
-        (0, false) => (hex("#8f8f8f"), hex("#8f8f8f").alpha(0.3)),
+        (0, true) => (hex("#ff9d54"), hex("#8a4f2c")),
+        (0, false) => (hex("#b35624"), hex("#b35624").alpha(0.3)),
         (_, _) => (p.standard.icon, p.standard.icon.alpha(0.3)),
     }
 }

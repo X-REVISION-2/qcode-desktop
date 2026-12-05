@@ -27,16 +27,33 @@ const RING: f32 = 6.0;
 
 /// The logo's blocks (`ui/logo.tsx`), in its 234x42 units: x, y, w, h, and whether it's a
 /// counter's lower half (`--icon-weak-base`).
-const RECTS: [(f64, f64, f64, f64, bool); 40] = [
-    (0., 6., 24., 6., false), (0., 12., 6., 24., false), (18., 12., 6., 24., false), (6., 30., 12., 6., false), (6., 18., 12., 12., true),
-    (30., 6., 24., 6., false), (30., 12., 6., 30., false), (48., 12., 6., 24., false), (36., 30., 12., 6., false), (36., 18., 12., 12., true),
-    (60., 6., 24., 6., false), (60., 12., 6., 24., false), (78., 12., 6., 12., false), (66., 18., 12., 6., false), (66., 30., 18., 6., false), (66., 24., 18., 6., true),
-    (90., 6., 18., 6., false), (90., 12., 6., 24., false), (108., 12., 6., 24., false), (96., 18., 12., 18., true),
-    (120., 6., 24., 6., false), (120., 12., 6., 18., false), (120., 30., 24., 6., false), (126., 18., 18., 12., true),
-    (150., 6., 24., 6., false), (150., 12., 6., 24., false), (168., 12., 6., 24., false), (156., 30., 12., 6., false), (156., 18., 12., 12., true),
-    (180., 6., 18., 6., false), (198., 0., 6., 36., false), (180., 12., 6., 24., false), (186., 30., 12., 6., false), (186., 18., 12., 12., true),
-    (210., 6., 24., 6., false), (210., 12., 6., 24., false), (228., 12., 6., 12., false), (216., 18., 12., 6., false), (216., 30., 18., 6., false), (216., 24., 18., 6., true),
-];
+const RECTS: [(f64, f64, f64, f64, bool); 25] = [
+    (0., 6., 24., 6., false),
+    (0., 12., 6., 24., false),
+    (18., 12., 6., 30., false),
+    (6., 30., 12., 6., false),
+    (6., 18., 12., 12., true),
+    (48., 6., 24., 6., false),
+    (48., 12., 6., 18., false),
+    (48., 30., 24., 6., false),
+    (54., 18., 18., 12., true),
+    (96., 6., 24., 6., false),
+    (96., 12., 6., 24., false),
+    (114., 12., 6., 24., false),
+    (102., 30., 12., 6., false),
+    (102., 18., 12., 12., true),
+    (150., 6., 24., 6., false),
+    (150., 12., 6., 24., false),
+    (168., 0., 6., 36., false),
+    (156., 30., 12., 6., false),
+    (156., 18., 12., 12., true),
+    (210., 6., 24., 6., false),
+    (210., 12., 6., 24., false),
+    (228., 12., 6., 12., false),
+    (216., 18., 12., 6., false),
+    (216., 30., 18., 6., false),
+    (216., 24., 18., 6., true),
+    ];
 
 /// sRGB-encoded channels, 0 to 1, of a colour.
 fn enc(c: Color) -> [f64; 3] {
@@ -119,7 +136,7 @@ fn mid(out: &mut Vec<Shape>, live: &Live, p: &Pal, rect: [f32; 4], now: f64) {
         let (stem, weak) = super::view::letter_colors(p);
         let (weak_a, stem, weak) = (f64::from(weak.a), enc(stem), enc(weak));
         for &(x, y, w, h, counter) in &RECTS {
-            let i = ((x / 30.0) as usize).min(7);
+            let i = if x < 48.0 { 0 } else if x < 96.0 { 2 } else if x < 150.0 { 4 } else if x < 210.0 { 6 } else { 7 };
             let (opacity, m) = d.letters[i];
             let a = opacity * 0.16;
             let color = if counter { premul(weak, a * weak_a) } else { premul(stem, a) };
