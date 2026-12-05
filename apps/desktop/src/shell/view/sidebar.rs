@@ -261,7 +261,7 @@ fn contents(s: &App, p: &Pal, top: f32, peek_shown: bool, inputs: impl std::hash
     let header_in_row = has_native_header && !header_slots.is_empty();
     let header_standalone = !has_native_header && !header_slots.is_empty();
     let mut header_slots_iter = Some(header_slots);
-    col()
+    crate::stories::editor::part(s, "sidebar.contents", col()
         .key("sidebar-contents")
         .w_full()
         .grow(1.0)
@@ -310,7 +310,7 @@ fn contents(s: &App, p: &Pal, top: f32, peek_shown: bool, inputs: impl std::hash
                 .children(header_slots_iter.take().unwrap_or_default())
         }))
         .children((s.nav_surface() != crate::tabs::actions::NavSurface::NewNavSessions).then(|| {
-            col().key("actions").w_full().gap(3.0).children(actions(s, p, home, new))
+            crate::stories::editor::part(s, "sidebar.actions", col().key("actions").w_full().gap(3.0).children(actions(s, p, home, new)))
         }))
         .children({
             let sections = crate::plugin_host::sidebar_section_slots(s, p);
@@ -324,9 +324,9 @@ fn contents(s: &App, p: &Pal, top: f32, peek_shown: bool, inputs: impl std::hash
         .child(rune::region_with("sidebar-list", inputs, || {
             // A region owns its root key. Keep each surface's key below it so switches
             // crossfade and different scrollers never share a node or scroll offset.
-            col().key("sidebar-list").w_full().grow(1.0).shrink().min_h(0.0).child(list(s, p))
+            crate::stories::editor::part(s, "sidebar.list", col().key("sidebar-list").w_full().grow(1.0).shrink().min_h(0.0).child(list(s, p)))
         }))
-        .children(crate::plugin_host::sidebar_items(s, p))
+        .children(crate::plugin_host::sidebar_items(s, p)))
 }
 
 /// Home, Search sessions and New session; Customize trades Home for Settings at the end;
@@ -378,7 +378,17 @@ fn actions(s: &App, p: &Pal, home: bool, new: impl Fn() -> El) -> Vec<El> {
         out.push(automations());
         out.push(new());
     }
-    out
+    out.into_iter().map(|node| {
+        let id = match node.key_ref().unwrap_or("") {
+            "home" => "sidebar.home",
+            "search" => "sidebar.search",
+            "new" => "sidebar.new",
+            "sidebar-settings" => "sidebar.settings",
+            "vertical-tabs-automations" => "sidebar.automations",
+            _ => "",
+        };
+        crate::stories::editor::part(s, id, node)
+    }).collect()
 }
 
 /// The sidebar's list: shares `App::nav_surface` with `App::nav_order` so rendered order and
