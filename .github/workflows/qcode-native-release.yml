@@ -1,0 +1,128 @@
+name: qcode native release
+on:
+  push:
+    tags: ['native-v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+
+env:
+  OPENCODE_RUNE_VERSION: 0.1.0-native.1
+  OPENCODE_RUNE_BUILD_CHANNEL: stable
+  OPENCODE_RUNE_WINDOW_TITLE: qcode Desktop
+  OPENCODE_RUNE_APP_NAME: qcode Desktop
+  OPENCODE_RUNE_BUNDLE_ID: com.xrevision2.qcode.native
+  OPENCODE_RUNE_URL_SCHEME: qcode-native
+  CARGO_INCREMENTAL: '0'
+
+jobs:
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, target: aarch64-apple-darwin }
+          - { arch: x64, target: x86_64-apple-darwin }
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      OPENCODE_RUNE_TARGET: ${{ matrix.target }}
+      OPENCODE_RUNE_PROFILE: release-thin
+      OPENCODE_RUNE_PGO_USE: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install && rustup target add ${{ matrix.target }}
+      - if: matrix.arch == 'x64'
+        run: brew install nasm
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-${{ matrix.arch }}
+      - name: Build application and disk image
+        run: |
+          apps/desktop/scripts/set-crate-version.sh "$PWD" "$OPENCODE_RUNE_VERSION"
+          mkdir -p "$RUNNER_TEMP/app" "$RUNNER_TEMP/stage" "$RUNNER_TEMP/out"
+          apps/desktop/scripts/build-app.sh "$RUNNER_TEMP/app"
+          ditto "$RUNNER_TEMP/app/qcode Desktop.app" "$RUNNER_TEMP/stage/qcode Desktop.app"
+          ln -s /Applications "$RUNNER_TEMP/stage/Applications"
+          hdiutil create -volname 'qcode Desktop' -srcfolder "$RUNNER_TEMP/stage" -format UDZO "$RUNNER_TEMP/out/qcode-native-macos-${{ matrix.arch }}.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.arch }}
+          path: ${{ runner.temp }}/out/*
+          if-no-files-found: error
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y clang cmake pkg-config nasm libfontconfig1-dev libxkbcommon-dev libwayland-dev libx11-dev libxcb1-dev libdbus-1-dev libudev-dev libssl-dev rpm squashfs-tools
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: linux-${{ matrix.arch }}
+      - name: Build and package
+        run: |
+          apps/desktop/scripts/set-crate-version.sh "$PWD" "$OPENCODE_RUNE_VERSION"
+          cargo build --locked -p opencode-desktop --profile release-quick
+          bash apps/desktop/scripts/package-linux.sh target/release-quick/opencode-desktop "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.arch }}
+          path: ${{ runner.temp }}/out/*
+          if-no-files-found: error
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, target: x86_64-pc-windows-msvc }
+          - { arch: arm64, target: aarch64-pc-windows-msvc }
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install; rustup target add ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-${{ matrix.arch }}
+      - name: Build setup and archives
+        shell: pwsh
+        run: apps/installer/scripts/package.ps1 -Out "$env:RUNNER_TEMP/out" -Arch ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ matrix.arch }}
+          path: ${{ runner.temp }}/out/*
+          if-no-files-found: error
+  publish:
+    if: startsWith(github.ref, 'refs/tags/native-v')
+    needs: [macos, linux, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Publish prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          mkdir release-files
+          for dir in artifacts/*; do
+            for file in "$dir"/*; do
+              [ -f "$file" ] || continue
+              case "$(basename "$file")" in SHA256SUMS*) continue ;; esac
+              cp "$file" "release-files/$(basename "$dir")-$(basename "$file")"
+            done
+          done
+          cd release-files
+          sha256sum * > SHA256SUMS-qcode-native.txt
+          gh release create "$TAG" --prerelease --title 'qcode Desktop native 0.1.0 preview' --notes 'Early native preview for macOS, Windows and Linux. These builds are unsigned and macOS builds are not notarized. Automatic updates are disabled. The bundled backend is OpenCode.' ./*
