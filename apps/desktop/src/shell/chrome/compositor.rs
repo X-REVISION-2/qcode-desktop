@@ -11,6 +11,7 @@ pub struct AppCompositor {
     #[cfg(feature = "office")]
     office: crate::office::OfficeCompositor,
     egg: crate::egg::gpu::EggGpu,
+    aura: super::aura::AuraGfx,
 }
 
 impl rune::Compositor<App> for AppCompositor {
@@ -19,7 +20,7 @@ impl rune::Compositor<App> for AppCompositor {
         if self.office.draws_own() {
             return true;
         }
-        self.egg.draws_own()
+        self.egg.draws_own() || self.aura.draws_own()
     }
 
     fn render(&mut self, f: &mut Frame<'_, App>) {
@@ -28,7 +29,8 @@ impl rune::Compositor<App> for AppCompositor {
         #[cfg(not(feature = "office"))]
         let office = false;
         let egg = self.egg.prepare(f);
-        if !office && !egg {
+        let glow = self.aura.prepare(f);
+        if !office && !egg && !glow {
             return f.draw_ui();
         }
         let clear = f.rt.clear_color();
@@ -37,8 +39,11 @@ impl rune::Compositor<App> for AppCompositor {
         #[cfg(feature = "office")]
         let pages = &mut self.office;
         let egg = &mut self.egg;
+        let aura = &self.aura;
         f.ui.draw_with(f.encoder, f.target, clear, &mut |pass, site| {
-            if crate::egg::gpu::is_mark(site.mark) {
+            if super::aura::is_mark(site.mark) {
+                aura.draw(pass, site);
+            } else if crate::egg::gpu::is_mark(site.mark) {
                 egg.draw(pass, site, queue, device);
             } else {
                 #[cfg(feature = "office")]
@@ -52,6 +57,6 @@ impl rune::Compositor<App> for AppCompositor {
         if self.office.animating() {
             return true;
         }
-        self.egg.animating()
+        self.egg.animating() || self.aura.animating()
     }
 }

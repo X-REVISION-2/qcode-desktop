@@ -368,6 +368,9 @@ fn value_editor(editor: &State, p: &Pal, property: Field) -> El {
         Field::Glyph => "Search bundled icons",
         Field::Family => "Font family",
         Field::Alignment => "Start, Center, End, or Stretch",
+        Field::Effect => "Off, Aura, Glow, Neon, Pulse, or Electric",
+        Field::EffectIntensity => "0–3",
+        Field::EffectRadius => "1–64",
         _ if property.is_color() => "#RRGGBB or #RRGGBBAA",
         Field::Weight => "100–900",
         _ => "Points",
@@ -419,11 +422,11 @@ fn value_editor(editor: &State, p: &Pal, property: Field) -> El {
         }
         options = options.child(swatches);
     }
-    if property == Field::Family || property == Field::Alignment {
-        let choices: Vec<_> = if property == Field::Family {
-            model::fonts().collect()
-        } else {
-            model::alignments().into()
+    if matches!(property, Field::Family | Field::Alignment | Field::Effect) {
+        let choices: Vec<_> = match property {
+            Field::Family => model::fonts().collect(),
+            Field::Effect => model::AURA_STYLES.into(),
+            _ => model::alignments().into(),
         };
         options = options.children(choices.chunks(3).map(|names| {
             row().gap(3.0).children(names.iter().map(|&name| {
