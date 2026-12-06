@@ -2,6 +2,7 @@
 
 pub use opencode_feature_files::*;
 
+pub(crate) mod editor;
 pub(crate) mod reply;
 mod link_tip_stories;
 mod markdown_stories;
@@ -40,6 +41,14 @@ impl FilesHost for App {
 
     fn touch_files(&self) {
         self.kernel.slots.touch(&FILES);
+    }
+
+    fn workspace_editor(&self, p: &Pal, sid: &str, path: &str) -> Option<El> {
+        editor::view(self, p, sid, path)
+    }
+
+    fn edit_file_button(&self, p: &Pal, sid: &str, path: &str) -> Option<El> {
+        editor::button(self, p, sid, path)
     }
 
     fn session_directory(&self, sid: &str) -> Option<&str> {
@@ -607,6 +616,7 @@ impl Feature<App> for FilesFeature {
 
     fn register(&self, builder: &mut KernelBuilder<App>) {
         builder.register_slot(&FILES);
+        builder.register_slot(&editor::EDITORS);
         builder.add_setup("files.waker", |s, w| s.kernel.slots.get_mut(&FILES).set_waker(w));
         // Precaution: reads `active_session_id()`, which `jobs.poll` closures may mutate.
         builder

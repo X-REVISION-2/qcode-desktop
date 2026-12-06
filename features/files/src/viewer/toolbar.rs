@@ -263,6 +263,7 @@ pub(super) fn artifact_toolbar<H: FilesHost + PopupHost + 'static>(
     source: bool,
     menu_open: bool,
     meta: Option<Vec<String>>,
+    edit: Option<El>,
 ) -> El {
     const NAME: TextStyle = TextStyle::new(13.0, 530.0).lh(16.0);
     let name = opencode_kit::path::basename(path).to_owned();
@@ -272,7 +273,7 @@ pub(super) fn artifact_toolbar<H: FilesHost + PopupHost + 'static>(
     } else {
         opencode_i18n::t!("plugin.file.view.viewPreview")
     };
-    let mut actions = row().key("files-artifact-actions").gap(8.0).center_y();
+    let mut actions = row().key("files-artifact-actions").gap(8.0).center_y().children(edit);
     if previewable {
         let (sid, at) = (session_id.to_owned(), path.to_owned());
         actions = actions.child(action::<H>(

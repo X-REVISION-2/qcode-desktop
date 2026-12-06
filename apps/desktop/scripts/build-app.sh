@@ -11,7 +11,7 @@
 #   OPENCODE_RUNE_BUILD_CHANNEL  (compiled in; `opencode-desktop --version` prints both)
 #   OPENCODE_RUNE_APP_NAME       (default: "qcode Desktop")
 #   OPENCODE_RUNE_BUNDLE_ID      (default: "anomaly.opencode-rune")
-#   OPENCODE_RUNE_ICON           (default: "$ROOT/apps/desktop/assets/icon.icns")
+#   OPENCODE_RUNE_ICON           (optional .icns override, e.g. for a badged PR build)
 #   OPENCODE_RUNE_URL_SCHEME     (default: "opencode-rune")
 #   OPENCODE_RUNE_TARGET         (optional Cargo target triple, e.g. x86_64-apple-darwin)
 #   OPENCODE_RUNE_PROFILE        (default: "release"; e.g. "release-thin" for faster dev CI; a pull request
@@ -40,7 +40,8 @@ OUT=${1:?usage: build-app.sh OUT}
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 APP_NAME=${OPENCODE_RUNE_APP_NAME:-qcode Desktop}
 BUNDLE_ID=${OPENCODE_RUNE_BUNDLE_ID:-anomaly.opencode-rune}
-ICON_PATH=${OPENCODE_RUNE_ICON:-$ROOT/apps/desktop/assets/icon.icns}
+ICON_DIR="$ROOT/apps/desktop/assets"
+ICON_PATH=${OPENCODE_RUNE_ICON:-$ICON_DIR/icon.icns}
 URL_SCHEME=${OPENCODE_RUNE_URL_SCHEME:-opencode-rune}
 PROFILE=${OPENCODE_RUNE_PROFILE:-release}
 # A pull request from a branch with "thin-build" in its name is built as the dev channel builds
@@ -86,10 +87,12 @@ if [ "${OPENCODE_RUNE_COMPACT_UNWIND:-1}" = 1 ] && [ "$target_triple" = aarch64-
   export RUSTC_WRAPPER="$ROOT/apps/desktop/scripts/rustc-compact-unwind.sh"
 fi
 
+profile_dir=$PROFILE
+[ "$PROFILE" != dev ] || profile_dir=debug
 if [ -n "${OPENCODE_RUNE_TARGET:-}" ] || [ "$LAYERS" = 1 ] || { [ "$target_triple" = aarch64-apple-darwin ] && [ "$PROFILE" = release ]; }; then
-  BIN="${CARGO_TARGET_DIR:-$ROOT/target}/$target_triple/$PROFILE/opencode-desktop"
+  BIN="${CARGO_TARGET_DIR:-$ROOT/target}/$target_triple/$profile_dir/opencode-desktop"
 else
-  BIN="${CARGO_TARGET_DIR:-$ROOT/target}/$PROFILE/opencode-desktop"
+  BIN="${CARGO_TARGET_DIR:-$ROOT/target}/$profile_dir/opencode-desktop"
 fi
 
 if [ "${OPENCODE_RUNE_SKIP_CARGO_BUILD:-0}" != "1" ]; then
@@ -247,7 +250,6 @@ if [ "$LAYERS" = 1 ]; then
   fi
   echo "code libraries: ${#libraries[@]} beside an exe of $(stat -f %z "$APP/Contents/MacOS/opencode-desktop") bytes" >&2
 fi
-cp "$ICON_PATH" "$APP/Contents/Resources/icon.icns"
 if [ "${OPENCODE_RUNE_BUNDLE_CLI:-1}" != "0" ]; then
   cli_target=$([ "$target_triple" = "x86_64-apple-darwin" ] && echo darwin-x64 || echo darwin-arm64)
   bash "$ROOT/scripts/guardrails/run-js.sh" "$ROOT/scripts/fetch-cli.mjs" \
@@ -295,6 +297,23 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSRemovableVolumesUsageDescription</key><string>qcode Desktop uses files on removable volumes for projects you open and commands you run there.</string>
 </dict></plist>
 PLIST
+# Use the layered system icon and the older macOS icon that actool renders from it.
+# Older SDKs and explicit PR icon overrides use an .icns resource directly.
+sdk_version=$(xcrun --sdk macosx --show-sdk-version 2>/dev/null || true)
+sdk_major=${sdk_version%%.*}
+if [ -z "${OPENCODE_RUNE_ICON:-}" ] && [ "${sdk_major:-0}" -ge 26 ]; then
+  partial_plist="$APP/Contents/icon-partial.plist"
+  xcrun --sdk macosx actool "$ICON_DIR/QcodeIcon.icon" \
+    --compile "$APP/Contents/Resources" --output-partial-info-plist "$partial_plist" \
+    --app-icon QcodeIcon --platform macosx --target-device mac --minimum-deployment-target 13.0
+  icon_file=$(plutil -extract CFBundleIconFile raw "$partial_plist")
+  icon_name=$(plutil -extract CFBundleIconName raw "$partial_plist")
+  plutil -replace CFBundleIconFile -string "$icon_file" "$APP/Contents/Info.plist"
+  plutil -insert CFBundleIconName -string "$icon_name" "$APP/Contents/Info.plist"
+  rm "$partial_plist"
+else
+  cp "$ICON_PATH" "$APP/Contents/Resources/icon.icns"
+fi
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 codesign --force --sign - "$APP"
 if [ "$LAYERS" = 1 ] && [ "$cross" = "0" ]; then

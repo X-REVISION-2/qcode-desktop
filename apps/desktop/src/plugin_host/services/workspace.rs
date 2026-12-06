@@ -135,6 +135,18 @@ fn write_confined_atomic(
     bytes: &[u8],
     create_dirs: bool,
 ) -> Result<(), String> {
+    write_confined_atomic_checked(root, path, bytes, create_dirs, |_| Ok(()))
+}
+
+/// Runs a caller's precondition before staging the write and again just before committing it.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn write_confined_atomic_checked(
+    root: &str,
+    path: &str,
+    bytes: &[u8],
+    create_dirs: bool,
+    mut check: impl FnMut(&Path) -> Result<(), String>,
+) -> Result<(), String> {
     use std::io::Write as _;
     let (canon_root, target) = opencode_plugin_runtime::watcher::confine_path(root, path, true)?;
     if target == canon_root || target.is_dir() {
@@ -165,6 +177,7 @@ fn write_confined_atomic(
             return Err("target symlink escapes the active workspace".into());
         }
     }
+    check(&final_target)?;
     let existing_perms = std::fs::metadata(&final_target).ok().map(|m| m.permissions());
     let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let tmp_path = canon_parent.join(format!(".opencode-tmp-{}-{seq}.tmp", std::process::id()));
@@ -185,6 +198,13 @@ fn write_confined_atomic(
     }
     if let Some(perms) = existing_perms {
         std::fs::set_permissions(&tmp_path, perms).ok();
+    }
+    // Serialize the final precondition and rename with other workspace writes in this process.
+    static COMMITS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _commit = COMMITS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Err(e) = check(&final_target) {
+        std::fs::remove_file(&tmp_path).ok();
+        return Err(e);
     }
     if let Err(e) = rename_with_retry(&tmp_path, &final_target) {
         std::fs::remove_file(&tmp_path).ok();

@@ -109,6 +109,11 @@ macro_rules! delegate_view_state {
 
 /// Host state and callbacks required by interactive timeline parts and overlays.
 pub trait TimelineHost: Sized + 'static {
+    /// Customize a mounted row before it is measured and placed by the virtual list.
+    fn timeline_row_view(&self, _key: &str, row: El) -> El {
+        row
+    }
+
     fn knobs(&self) -> &Knobs;
     fn clock(&self) -> f64;
     /// Current display refresh rate in Hz when the host knows it (e.g. from Rune's

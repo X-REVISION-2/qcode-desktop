@@ -6,7 +6,7 @@
 //! board away.
 //!
 //! Nothing of it runs, allocates or draws until the pointer comes near the "e": the page's
-//! wordmark is the plain one (`view::logo_at`), and `Egg::live` is `None`. While it moves, the
+//! wordmark is the plain one (`view::wordmark`), and `Egg::live` is `None`. While it moves, the
 //! frames step here (`poll`) and draw in the compositor (`gpu.rs`) without rebuilding the view; at
 //! rest it asks for no frame, and once the lodger is back in the "e" with its eyes closed,
 //! everything is let go.
@@ -92,8 +92,8 @@ impl Geo {
     /// (`fitStage`).
     pub fn stage(&self) -> Stage {
         let [x, y, w, h] = self.logo;
-        let pitch = (w / 78.0).round().max(3.0);
-        Stage { x: (x + (w - pitch * 78.0) / 2.0).round(), y: (y + (h - pitch * 14.0) / 2.0).round(), k: pitch / 3.0 }
+        let pitch = (w / pins::COLS).round().max(3.0);
+        Stage { x: (x + (w - pitch * pins::COLS) / 2.0).round(), y: (y + (h - pitch * pins::ROWS) / 2.0).round(), k: pitch / 3.0 }
     }
 }
 

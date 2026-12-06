@@ -202,7 +202,15 @@ impl PanelsHost for App {
     }
 
     fn panel_list(&self, ctx: &PanelSessionCtx<'_>) -> Vec<PanelTabDesc> {
-        crate::plugin_host::panels::list(self, ctx)
+        let mut tabs = crate::plugin_host::panels::list(self, ctx);
+        if ctx.plugin == "file" {
+            for tab in &mut tabs {
+                if tab.file.as_deref().is_some_and(|path| crate::files::editor::unsaved(self, ctx.session_id, path)) {
+                    tab.badge = Some("Unsaved".into());
+                }
+            }
+        }
+        tabs
     }
 
     fn panel_render(&self, p: &Pal, ctx: &PanelViewCtx<'_>) -> El {
@@ -323,6 +331,7 @@ impl PanelsHost for App {
                 ws.close_file(&path);
             }
             crate::files::watch::unwatch(self, session_id, &path);
+            crate::files::editor::tab_closed(self, session_id, &path);
         }
     }
 

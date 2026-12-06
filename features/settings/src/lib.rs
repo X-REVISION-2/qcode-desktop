@@ -452,6 +452,9 @@ impl Settings {
 
     /// The shell layout (`tabLayout`, `settings/model.tsx`).
     pub fn effective_tab_layout(&self) -> TabLayout {
+        if !cfg!(target_arch = "wasm32") && self.tab_layout == TabLayout::Projects {
+            return TabLayout::Projects;
+        }
         if self.new_navigation_enabled() {
             return match (self.new_navigation.mode, self.new_navigation.tab_position) {
                 (new_navigation::NavMode::Tabs, new_navigation::TabPosition::Top) => TabLayout::Horizontal,
@@ -459,7 +462,13 @@ impl Settings {
             };
         }
         let forced = self.navigation_prototype() && (self.navigation == Navigation::List || self.tab_layout == TabLayout::Inbox);
-        if forced { TabLayout::Vertical } else { self.tab_layout }
+        if forced {
+            TabLayout::Vertical
+        } else if self.tab_layout == TabLayout::Projects {
+            TabLayout::Horizontal
+        } else {
+            self.tab_layout
+        }
     }
 
     /// Where tabs sit under the prototype's Tabs mode (`tabPosition`), preserved while List forces side tabs.

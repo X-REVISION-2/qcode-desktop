@@ -12,26 +12,10 @@ use machine::{Board, Event, Pin, PinPhase};
 use super::rng::Rng;
 use super::sound::Cue;
 
-/// The wordmark as a 78x14 pin grid: 1 = counter shadow, 2 = "open", 3 = "code".
-const GRID: [&str; 14] = [
-    "........................................................33....................",
-    "........................................................33....................",
-    "33333333........33333333........33333333..........33333333............33333333",
-    "33333333........33333333........33333333..........33333333............33333333",
-    "33....33........33..............33....33..........33....33............33....33",
-    "33....33........33..............33....33..........33....33............33....33",
-    "33111133........33111111........33111133..........33111133............33333333",
-    "33111133........33111111........33111133..........33111133............33333333",
-    "33111133........33111111........33111133..........33111133............33111111",
-    "33111133........33111111........33111133..........33111133............33111111",
-    "33333333........33333333........33333333..........33333333............33333333",
-    "33333333........33333333........33333333..........33333333............33333333",
-    "......33......................................................................",
-    "......33......................................................................",
-];
+use opencode_ui::qcode_wordmark::{self, COLUMNS, ROWS as GRID_ROWS, STARTER_COLUMN};
 
-pub const COLS: f64 = 78.0;
-pub const ROWS: f64 = 14.0;
+pub const COLS: f64 = COLUMNS as f64;
+pub const ROWS: f64 = GRID_ROWS as f64;
 pub const REST_TILT: [f64; 2] = [0.42, 0.7];
 /// The reveal's span with the `sweep` entrance (the story's static board).
 const REVEAL: f64 = 0.75;
@@ -169,7 +153,7 @@ pub struct Pins {
 impl Pins {
     /// A new board (`mountPinBoard`), born at `now`; `still` is Reduce Motion: it shows at rest.
     pub fn new(entrance: Entrance, now: f64, still: bool) -> Pins {
-        let pins = GRID.iter().enumerate().flat_map(|(r, row)| row.bytes().enumerate().filter(|(_, b)| *b != b'.').map(move |(c, b)| Pin::new(c as u8, r as u8, b - b'0'))).collect();
+        let pins = qcode_wordmark::pins().map(|(column, row, pin)| Pin::new(column as u8, row as u8, pin)).collect();
         Pins {
             pins,
             view: View { pitch: 7.0, depth: 12.0, size: 6.0, ..View::default() },
@@ -710,10 +694,10 @@ impl Pins {
     }
 }
 
-/// Radial chain reaction from the starter pin in the "e" (column 75, row 3).
+/// Radial chain reaction from the starter pin in the "e" (row 3).
 pub fn chain_of(p: &Pin, age: f64) -> f64 {
-    let dist = (f64::from(p.c) - 75.0).hypot((f64::from(p.r) - 3.0) * 1.4);
-    let u = (age - (dist / 76.0) * 0.62) / 0.36;
+    let dist = (f64::from(p.c) - STARTER_COLUMN as f64).hypot((f64::from(p.r) - 3.0) * 1.4);
+    let u = (age - (dist / (COLS - 2.0)) * 0.62) / 0.36;
     if u <= 0.0 {
         return 0.0;
     }
@@ -725,8 +709,8 @@ pub fn chain_of(p: &Pin, age: f64) -> f64 {
 
 /// The reverse wave reeling pins from the "o" back into the "e" hole as the lodger tucks in.
 pub fn close_of(p: &Pin, close_age: f64) -> f64 {
-    let dist = (f64::from(p.c) - 75.0).hypot((f64::from(p.r) - 3.0) * 1.4);
-    let u = (close_age - (0.32 + ((76.0 - dist) / 76.0) * 0.48)) / 0.32;
+    let dist = (f64::from(p.c) - STARTER_COLUMN as f64).hypot((f64::from(p.r) - 3.0) * 1.4);
+    let u = (close_age - (0.32 + (((COLS - 2.0) - dist) / (COLS - 2.0)) * 0.48)) / 0.32;
     if u <= 0.0 {
         return 1.0;
     }

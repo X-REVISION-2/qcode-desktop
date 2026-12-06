@@ -9,6 +9,7 @@
 pub mod composer;
 pub mod demo;
 pub mod demo_script;
+pub(crate) mod editor;
 pub mod fixture_ids;
 pub mod open;
 mod order;
@@ -203,9 +204,10 @@ const ARRIVED: &str = "msg_zzzzstory0000";
 /// The window's storybook: each story a scene, its triggers, knobs and variants.
 pub fn playground() -> Playground<App> {
     let mut pg = Playground::<App>::new()
-        // The audit's headless release captures open stories too (`--playground`).
-        .enabled(cfg!(debug_assertions) || crate::headless())
-        .scenes(|name| name.contains('/'))
+        .bar(false)
+        // Desktop packages expose the editor. Headless captures can open any compiled story.
+        .enabled(cfg!(feature = "stories") || crate::headless())
+        .scenes(|name| name.contains('/') || matches!(name, "home" | "session" | "settings"))
         .fresh(fresh)
         .keep(keep)
         .typing(|s| {
@@ -221,12 +223,28 @@ pub fn playground() -> Playground<App> {
         })
         .folds(load_folds, save_folds)
         .widths(load_widths, save_widths);
+    for (path, _) in scenes::all().into_iter().filter(|(path, _)| {
+        path.contains('/') || matches!(*path, "home" | "session" | "settings")
+    }) {
+        pg = pg.variant(path, "Default", move |s| {
+            if path == "home" {
+                *s.route = Route::Home;
+            }
+            editor::story(s, path, "Default");
+        });
+    }
     for st in stories() {
         for t in st.keys {
             pg = pg.trigger(st.path, t.key, t.label, t.run);
         }
+        if st.variants.is_empty() {
+            pg = pg.variant(st.path, "Default", move |s| editor::story(s, st.path, "Default"));
+        }
         for &(name, v) in st.variants {
-            pg = pg.variant(st.path, name, move |s: &mut App| *s.fixture_run.variant = v);
+            pg = pg.variant(st.path, name, move |s: &mut App| {
+                *s.fixture_run.variant = v;
+                editor::story(s, st.path, name);
+            });
         }
         if !st.knobs.is_empty() {
             let knobs = st.knobs;
@@ -310,6 +328,7 @@ fn fresh(real: &App) -> App {
 
 /// What the stories tuned stays in the app.
 fn keep(stage: &App, real: &mut App) {
+    editor::keep(stage);
     real.diag.knobs = stage.diag.knobs.clone();
 }
 
@@ -383,8 +402,7 @@ pub(crate) fn ticking_view(s: &App, p: &Pal) -> El {
 
 /// The timeline and what sits under it, in a window-sized frame.
 pub(crate) fn session_view(s: &App, p: &Pal) -> El {
-    // With the drawn menus' layer, so a story can show one (a right-click's).
-    frame(p, "story-session").h_full().max_h(680.0).child(view::story_session(s, p)).children(crate::popup::view(s, p))
+    frame(p, "story-session").h_full().max_h(680.0).child(view::story_session(s, p))
 }
 
 /// A session opening, the whole page with its header, before and after the click.
