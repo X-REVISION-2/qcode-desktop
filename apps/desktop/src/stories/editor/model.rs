@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use rune::{Color, El, Icon, Tx, icon};
+use rune::{Color, El, Icon, Tx, el, icon};
 use serde::{Deserialize, Serialize};
 
 use super::{State, state};
@@ -54,7 +54,16 @@ pub(crate) const SEARCH: Target = Target {
     can_float: true,
 };
 
+pub(crate) const COMPOSER_AURA: Target = Target {
+    id: "composer.aura",
+    label: "Prompt aura",
+    kind: Kind::Surface,
+    live: true,
+    can_float: false,
+};
+
 const PARTS: &[Target] = &[
+    COMPOSER_AURA,
     Target::surface("composer.editor", "Prompt editor", true),
     Target { id: "composer.prompt", label: "Prompt text", kind: Kind::Text, live: true, can_float: true },
     Target::surface("composer.toolbar", "Composer toolbar", true),
@@ -133,10 +142,14 @@ pub(super) enum Field {
     Weight,
     LineHeight,
     Glyph,
+    Effect,
+    EffectColor,
+    EffectIntensity,
+    EffectRadius,
 }
 
 impl Field {
-    pub(super) const ALL: [Self; 15] = [
+    pub(super) const ALL: [Self; 19] = [
         Self::Width,
         Self::Height,
         Self::X,
@@ -152,6 +165,10 @@ impl Field {
         Self::Weight,
         Self::LineHeight,
         Self::Glyph,
+        Self::Effect,
+        Self::EffectColor,
+        Self::EffectIntensity,
+        Self::EffectRadius,
     ];
 
     pub(super) fn label(self) -> &'static str {
@@ -171,6 +188,10 @@ impl Field {
             Self::Weight => "Font weight",
             Self::LineHeight => "Line height",
             Self::Glyph => "Icon",
+            Self::Effect => "Effect",
+            Self::EffectColor => "Effect color",
+            Self::EffectIntensity => "Effect intensity",
+            Self::EffectRadius => "Effect radius",
         }
     }
 
@@ -181,6 +202,7 @@ impl Field {
             Self::Ink => matches!(target.kind, Kind::Text | Kind::Icon),
             Self::Family | Self::Size | Self::Weight | Self::LineHeight => target.kind == Kind::Text,
             Self::Glyph => target.kind == Kind::Icon,
+            Self::Effect | Self::EffectColor | Self::EffectIntensity | Self::EffectRadius => target.id == COMPOSER_AURA.id,
             _ => true,
         }
     }
@@ -188,6 +210,10 @@ impl Field {
     pub(super) fn valid(self, value: &str) -> bool {
         match self {
             Self::Fill | Self::Border | Self::Ink => color(value).is_some(),
+            Self::EffectColor => hex_bits(value).is_some(),
+            Self::Effect => AURA_STYLES.contains(&value),
+            Self::EffectIntensity => number(value, 0.0, 3.0).is_some(),
+            Self::EffectRadius => number(value, 1.0, 64.0).is_some(),
             Self::Family => family(value).is_some(),
             Self::Alignment => alignments().contains(&value),
             Self::Glyph => glyph(value).is_some(),
@@ -199,12 +225,18 @@ impl Field {
     }
 
     pub(super) fn is_color(self) -> bool {
-        matches!(self, Self::Fill | Self::Border | Self::Ink)
+        matches!(self, Self::Fill | Self::Border | Self::Ink | Self::EffectColor)
     }
 }
 
 fn number(value: &str, min: f32, max: f32) -> Option<f32> {
     value.parse::<f32>().ok().filter(|value| (min..=max).contains(value))
+}
+
+pub(super) const AURA_STYLES: [&str; 6] = ["Off", "Aura", "Glow", "Neon", "Pulse", "Electric"];
+
+fn hex_bits(value: &str) -> Option<u32> {
+    u32::from_str_radix(value.strip_prefix('#')?.get(..6)?, 16).ok()
 }
 
 pub(super) fn color(value: &str) -> Option<Color> {
@@ -543,4 +575,30 @@ pub(crate) fn part(s: &App, id: &str, node: El) -> El {
 
 pub(crate) fn prompt_style(s: &App, font: rune::TextStyle, color: Color) -> (rune::TextStyle, Color) {
     typography(s, target("composer.prompt").expect("prompt target"), font, color)
+}
+
+/// The prompt's aura slot: shown while the prompt is selected or the playground is editing.
+pub(crate) fn prompt_aura(s: &App, focused: bool) -> Option<El> {
+    let editor = state(s);
+    if !focused && !editor.editing() {
+        return None;
+    }
+    let patch = effective(editor, COMPOSER_AURA, COMPOSER_AURA.id, &editor.profile);
+    let style = patch
+        .get(Field::Effect)
+        .and_then(|name| AURA_STYLES.iter().position(|&style| style == name))
+        .unwrap_or(1);
+    if style == 0 {
+        return None;
+    }
+    let color = patch.get(Field::EffectColor).and_then(hex_bits).unwrap_or(0x7c5cff);
+    let intensity = patch.value(Field::EffectIntensity).unwrap_or(1.0);
+    let radius = patch.value(Field::EffectRadius).unwrap_or(14.0);
+    let node = el()
+        .key("composer-aura")
+        .inert()
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .effect(crate::shell::chrome::aura::MARK)
+        .effect_data([style as f32, color as f32, intensity, radius]);
+    Some(decorate(s, COMPOSER_AURA, COMPOSER_AURA.id, node, &patch))
 }

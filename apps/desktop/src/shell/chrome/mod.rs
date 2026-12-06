@@ -1,3 +1,4 @@
+pub mod aura;
 pub mod compositor;
 pub mod forms;
 pub mod glyph_masks;

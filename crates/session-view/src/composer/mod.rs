@@ -237,6 +237,8 @@ fn named_prompt<S: ComposerHost>(s: &S, prompt: El) -> El {
 pub trait ComposerHost: TimelineHost {
     /// Customize a composer component before layout.
     fn composer_component(&self, _name: &str, node: El) -> El { node }
+    /// The aura around the prompt box while it's selected, drawn behind the box's content.
+    fn composer_aura(&self, _p: &Pal) -> Option<El> { None }
     fn composer_prompt_style(&self, font: TextStyle, color: Color) -> (TextStyle, Color) { (font, color) }
     fn composer_edit(&self) -> &TextEdit;
     fn composer_edit_mut(&mut self) -> &mut TextEdit;
@@ -607,6 +609,7 @@ pub fn composer_in<S: ComposerHost>(s: &S, p: &Pal, scope: &str) -> El {
                 }
                 tx.focus("prompt", false);
             })
+            .children(s.composer_aura(p))
             // Shell mode sends no attachments, so it shows none (`editor.tsx:272`).
             .children(if s.composer_shell_mode() { None } else { attachments::chips(s, p) })
             .child(

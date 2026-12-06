@@ -266,6 +266,11 @@ impl ComposerHost for App {
     fn composer_component(&self, name: &str, node: El) -> El {
         crate::stories::editor::part(self, name, node)
     }
+    fn composer_aura(&self, _p: &Pal) -> Option<El> {
+        let slot = crate::stories::editor::prompt_aura(self, self.composer_edit().focused);
+        crate::shell::chrome::aura::set_shown(slot.is_some());
+        slot
+    }
     fn composer_editing(&self) -> bool {
         self.queue_editing().is_some()
     }
