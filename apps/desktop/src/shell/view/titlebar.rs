@@ -64,7 +64,7 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
         bar = bar.leading(layout_button(p, target));
     }
     if !top {
-        return Some(bar.leading(toggle_button(s, p, *s.sidebar_open)).build(crate::palette::kit(p)));
+        return Some(crate::stories::editor::part(s, "shell.titlebar", bar.leading(toggle_button(s, p, *s.sidebar_open)).build(crate::palette::kit(p))));
     }
     // `-me-0.5`: the first tab's avatar 10 from Search, past the row's gap and the tab's own inset (#63108).
     // Consolidated navigation searches inline on Home (`titlebar.tsx`, #64668).
@@ -99,8 +99,8 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
     // A divider takes its point and one more gap of the row.
     let fits = full_strip_w(visible_indices.len()) + sections.breaks.len() as f32 * 7.0;
     let viewport = cx.layout_with(STRIP, move |r| (r[2] < fits).then_some(r[2])).flatten();
-    let strip = super::tab_strip::tab_strip_filtered(s, p, STRIP, TabOrientation::Horizontal, viewport, Some(new_button(p)), &visible_indices, sections);
-    let bar = bar.leading(nav);
+    let strip = crate::stories::editor::part(s, "shell.tab_strip", super::tab_strip::tab_strip_filtered(s, p, STRIP, TabOrientation::Horizontal, viewport, Some(new_button(p)), &visible_indices, sections));
+    let bar = bar.leading(crate::stories::editor::part(s, "shell.navigation", nav));
     let mut bar = match pinned_bar {
         Some(pins) => bar.leading(pins),
         None => bar,
@@ -112,7 +112,7 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
         };
         bar = bar.trailing(items);
     }
-    Some(bar.tabs(strip).build(crate::palette::kit(p)))
+    Some(crate::stories::editor::part(s, "shell.titlebar", bar.tabs(strip).build(crate::palette::kit(p))))
 }
 
 /// Points before the row's first control: `ps-3.5` on Windows, `ps-[sidebar-inset - 2]` beside

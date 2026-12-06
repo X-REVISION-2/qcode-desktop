@@ -64,6 +64,21 @@ pub(crate) const COMPOSER_AURA: Target = Target {
 
 const PARTS: &[Target] = &[
     COMPOSER_AURA,
+    Target::surface("shell.titlebar", "Titlebar", true),
+    Target::surface("shell.tab_strip", "Tab strip", true),
+    Target::surface("shell.navigation", "Titlebar navigation", true),
+    Target::surface("home.page", "Home page", true),
+    Target::surface("home.grid", "Home grid", true),
+    Target::surface("home.projects", "Home projects", true),
+    Target::surface("home.sessions", "Home sessions", true),
+    Target::surface("home.search", "Home search", true),
+    Target::surface("home.header", "Home sessions header", true),
+    Target::surface("home.list", "Home sessions list", true),
+    Target::surface("home.session_row", "Home session row", true),
+    Target::surface("home.new_session", "Home new session button", true),
+    Target::surface("session.page", "Session page", true),
+    Target::surface("session.header", "Session header", true),
+    Target::surface("session.composer_dock", "Session composer dock", true),
     Target::surface("composer.editor", "Prompt editor", true),
     Target { id: "composer.prompt", label: "Prompt text", kind: Kind::Text, live: true, can_float: true },
     Target::surface("composer.toolbar", "Composer toolbar", true),
@@ -115,6 +130,9 @@ impl Target {
 }
 
 pub(super) fn target(id: &str) -> Option<Target> {
+    if id.starts_with("home.session_row/") {
+        return PARTS.iter().copied().find(|target| target.id == "home.session_row");
+    }
     if id.starts_with("timeline.row/") {
         return Some(TIMELINE_ROW);
     }
@@ -530,6 +548,11 @@ pub(crate) fn surface(s: &App, target: Target, node: El) -> El {
 fn surface_id(s: &App, target: Target, id: &str, node: El) -> El {
     let editor = state(s);
     decorate(s, target, id, node, &effective(editor, target, id, &editor.profile))
+}
+
+pub(crate) fn home_session_row(s: &App, key: &str, node: El) -> El {
+    let target = target("home.session_row").expect("home session row target");
+    surface_id(s, target, &format!("{}/{key}", target.id), node)
 }
 
 pub(crate) fn timeline_row(s: &App, key: &str, node: El) -> El {

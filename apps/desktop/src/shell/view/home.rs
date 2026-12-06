@@ -110,9 +110,10 @@ pub(crate) fn home(s: &App, p: &Pal, [panel_w, panel_h]: [f32; 2], window: [f32;
     let sessions = sessions_column(s, p, selected, tier, scope, column_w, window_h);
     let grid = match tier {
         _ if scope => col().key("home-grid").w_full().max_w(SCOPED_MAX).px(pad).child(sessions),
-        Tier::Wide => row().key("home-grid").w_full().max_w(GRID_MAX).px(pad).gap(GRID_GAP).child(projects::column(s, p, selected, true, panel_h)).child(sessions),
+        Tier::Wide => row().key("home-grid").w_full().max_w(GRID_MAX).px(pad).gap(GRID_GAP).child(crate::stories::editor::part(s, "home.projects", projects::column(s, p, selected, true, panel_h))).child(sessions),
         Tier::Medium | Tier::Narrow => col().key("home-grid").w_full().max_w(GRID_MAX).px(pad).child(sessions),
     };
+    let grid = crate::stories::editor::part(s, "home.grid", grid);
     // Out of the Tab order, as Desktop's `ScrollView` (`tabIndex={-1}`, opencode#65758): the items
     // inside take Tab focus, and a click still focuses it so the keys scroll it. No ring
     // (opencode#65690).
@@ -137,7 +138,7 @@ pub(crate) fn home(s: &App, p: &Pal, [panel_w, panel_h]: [f32; 2], window: [f32;
         // `hidden shrink-0 px-3 py-2 md:block lg:hidden`: a row, Settings and Help at its ends.
         page = page.child(projects::utility(p, false).key("home-utility-foot").px(12.0).py(8.0));
     }
-    page
+    crate::stories::editor::part(s, "home.page", page)
 }
 
 /// How far in from the page's end the sessions column's gutter ends: the grid is centred at most
@@ -167,14 +168,14 @@ fn sessions_column(s: &App, p: &Pal, selected: Option<&model::Project>, tier: Ti
         .sticky_top(0.0);
     let home_main = crate::plugin_host::home_main_slots(s, p);
     let show_new_btn = !groups.is_empty() && can_create;
-    header = header.child(search::field(s, p, selected, width, window_h, tier == Tier::Narrow, scoped));
+    header = header.child(crate::stories::editor::part(s, "home.search", search::field(s, p, selected, width, window_h, tier == Tier::Narrow, scoped)));
     if show_new_btn && home_main.is_empty() {
         // `absolute right-0 top-[108px] z-20`: on the first group's line, staying while the list
         // scrolls, under the search's results (`z-30`), and after the search in Tab order, as in
         // Desktop's DOM. `right-0` is physical, so it stays on the right right to left as well.
         // Pinned to the line's end, which mirrors: Desktop's `right-0` stays physical in a right-to-left
         // interface and lands on the first group's name; this sits at the left, clear of it.
-        header = header.child(new_session_button(p).pin(None, Some(tier.header_top()), Some(0.0), None).paint_order(-1));
+        header = header.child(crate::stories::editor::part(s, "home.new_session", new_session_button(p)).pin(None, Some(tier.header_top()), Some(0.0), None).paint_order(-1));
     }
 
     // The groups' `pt-1 md:pt-3 pb-16`; the empty state sits straight in the list.
@@ -270,17 +271,18 @@ fn sessions_column(s: &App, p: &Pal, selected: Option<&model::Project>, tier: Ti
     // list instead of hanging it off the sticky search header over the plugin slot content.
     let list = if show_new_btn && !home_main.is_empty() {
         let btn_top = if tier == Tier::Narrow { 4.0 } else { 12.0 };
-        col().key("home-list-wrap").w_full().child(list).child(new_session_button(p).pin(None, Some(btn_top), Some(0.0), None))
+        col().key("home-list-wrap").w_full().child(list).child(crate::stories::editor::part(s, "home.new_session", new_session_button(p)).pin(None, Some(btn_top), Some(0.0), None))
     } else {
         list
     };
     let column = col().key("home-column").grow(1.0).shrink().min_w(0.0);
     let column = if tier == Tier::Wide { column.max_w(SESSIONS_MAX) } else { column };
-    column
-        .child(header)
+    let column = column
+        .child(crate::stories::editor::part(s, "home.header", header))
         .children((!home_main.is_empty()).then(|| col().key("plugin-home-main").w_full().pb(12.0).gap(8.0).children(home_main)))
-        .child(list)
-        .scroll_bar_hover("home")
+        .child(crate::stories::editor::part(s, "home.list", list))
+        .scroll_bar_hover("home");
+    crate::stories::editor::part(s, "home.sessions", column)
 }
 
 /// The ghost-muted New session button (`h-7 px-2 [font-weight:530]`, the `edit` icon).
@@ -449,7 +451,7 @@ fn list_row(s: &App, p: &Pal, ses: &SessionInfo, nav_ids: &std::rc::Rc<Vec<Strin
             parts.labels
         }
     };
-    crate::session_menu::on_home(r.child(labels).children(parts.ring), target)
+    crate::stories::editor::home_session_row(s, &ses.id, crate::session_menu::on_home(r.child(labels).children(parts.ring), target))
 }
 
 /// A middle click, or ⌘-click (Ctrl+click off macOS) without Shift or Alt, opens a session as a
