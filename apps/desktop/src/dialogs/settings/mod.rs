@@ -339,6 +339,7 @@ impl SettingsHost for App {
             updater_fallback::maybe_push(self, p, &mut sections);
         }
         if page_id == "appearance" {
+            sections.push(crate::appearance::custom_themes::view(self, p));
             sections.extend(crate::stories::editor::settings(self, p));
         }
         sections

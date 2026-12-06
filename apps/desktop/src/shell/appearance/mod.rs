@@ -5,6 +5,7 @@
 //! which Rune loads from the system by name.
 
 pub mod background;
+pub(crate) mod custom_themes;
 pub mod knobs;
 pub mod language;
 pub mod text_rendering;
@@ -129,6 +130,7 @@ impl App {
     /// Applies saved appearance settings that live outside `Settings`: the theme, the language,
     /// Reduce motion and the terminal font knob.
     pub fn apply_appearance(&mut self) {
+        custom_themes::load(self);
         crate::language::apply(self);
         crate::themes::set_active(&self.settings.theme);
         crate::keymap::overrides::apply(&self.settings.keybinds);
