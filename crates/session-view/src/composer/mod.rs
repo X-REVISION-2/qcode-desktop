@@ -237,7 +237,7 @@ fn named_prompt<S: ComposerHost>(s: &S, prompt: El) -> El {
 pub trait ComposerHost: TimelineHost {
     /// Customize a composer component before layout.
     fn composer_component(&self, _name: &str, node: El) -> El { node }
-    /// The aura around the prompt box while it's selected, drawn behind the box's content.
+    /// The aura around the prompt box while it's selected, drawn over the box's edge.
     fn composer_aura(&self, _p: &Pal) -> Option<El> { None }
     fn composer_prompt_style(&self, font: TextStyle, color: Color) -> (TextStyle, Color) { (font, color) }
     fn composer_edit(&self) -> &TextEdit;
@@ -561,6 +561,7 @@ pub fn composer_in<S: ComposerHost>(s: &S, p: &Pal, scope: &str) -> El {
         format!("{scope}-composer")
     };
     let face = s.composer_face(p);
+    let aura = if face.is_none() { s.composer_aura(p) } else { None };
     // Track pointer hover explicitly rather than `.hover_group()` so prompt keyboard focus does
     // not reveal the default effort button (`editor.css:87`).
     // A landmark F6 lands on (the prompt, or the request standing in its place).
@@ -585,7 +586,8 @@ pub fn composer_in<S: ComposerHost>(s: &S, p: &Pal, scope: &str) -> El {
         box_el
     } else {
         let underlay = if s.composer_border_underlay() { box_el.box_shadow(Pal::ring_out(p.bg_base)) } else { box_el };
-        underlay.fill(composer_fill(p)).elevate(p.raised).clip_soft(0.0)
+        let shell = underlay.fill(composer_fill(p)).elevate(p.raised);
+        if aura.is_some() { shell } else { shell.clip_soft(0.0) }
     };
     let held = s.composer_held_height();
     let box_el = match held {
@@ -609,7 +611,7 @@ pub fn composer_in<S: ComposerHost>(s: &S, p: &Pal, scope: &str) -> El {
                 }
                 tx.focus("prompt", false);
             })
-            .children(s.composer_aura(p))
+            .children(aura)
             // Shell mode sends no attachments, so it shows none (`editor.tsx:272`).
             .children(if s.composer_shell_mode() { None } else { attachments::chips(s, p) })
             .child(

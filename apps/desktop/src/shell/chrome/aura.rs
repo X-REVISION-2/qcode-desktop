@@ -58,7 +58,8 @@ impl AuraGfx {
         let mut layers: Vec<FxLayer> = Vec::new();
         let mut placements: Vec<FxSlot> = Vec::new();
         for (n, i) in f.rt.instances.iter().enumerate() {
-            if i.params[1] != KIND_EFFECT || f.rt.marks.get(n).copied() != Some(MARK) {
+            let mark = (i.border[0] as u32 & 0xFFFF) | (i.border[1] as u32 & 0xFFFF) << 16;
+            if i.params[1] != KIND_EFFECT || mark != MARK {
                 continue;
             }
             let k = i.params[3];
@@ -102,7 +103,7 @@ fn layer(d: [f32; 4], shape: Shape, t: f32) -> Option<FxLayer> {
     let fx = match d[0] as u32 {
         1 => Fx::glow(GlowParams { style: GlowStyle::Soft, color, intensity: d[2], radius: d[3], ..Default::default() }),
         2 => Fx::glow(GlowParams { style: GlowStyle::Neon, color, intensity: d[2], radius: d[3], ..Default::default() }),
-        3 => Fx::glow(GlowParams { style: GlowStyle::Aura, color, intensity: d[2], radius: d[3], inner: 0.5, aura_speed: 0.25, ..Default::default() }),
+        3 => Fx::glow(GlowParams { style: GlowStyle::Aura, color, intensity: d[2], radius: d[3], rim_width: (d[3] / 24.0).clamp(0.2, 3.0), inner: 0.5, aura_speed: 0.25, ..Default::default() }),
         4 => Fx::pulse(PulseParams { style: PulseStyle::Radar, color, intensity: d[2], ..Default::default() }),
         5 => Fx::electric(ElectricParams { style: ElectricStyle::Border, color, intensity: d[2], ..Default::default() }),
         _ => return None,
