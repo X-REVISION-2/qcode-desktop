@@ -3160,7 +3160,7 @@ dependencies = [
 
 [[package]]
 name = "opencode-desktop"
-version = "0.3.0-beta.1"
+version = "0.3.0-beta.2"
 dependencies = [
  "base64 0.22.1",
  "browser-extensions",
@@ -3221,6 +3221,7 @@ dependencies = [
  "project-icon",
  "rune",
  "rune-drive",
+ "rune-fx",
  "rune-kit",
  "rune-knobs",
  "rune-mac",
@@ -5080,6 +5081,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "rune-fx"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=4f71f794681774c7887a323f9800516368c8e451#4f71f794681774c7887a323f9800516368c8e451"
+dependencies = [
+ "bytemuck",
+ "rune-motion",
+ "rune-staging",
+ "wgpu",
+]
+
+[[package]]
 name = "rune-gpu"
 version = "0.0.1"
 source = "git+https://github.com/anomalyco/rune?rev=4f71f794681774c7887a323f9800516368c8e451#4f71f794681774c7887a323f9800516368c8e451"
@@ -5835,7 +5847,7 @@ version = "1.4.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c4db69cba1110affc0e9f7bcd48bbf87b3f4fc7c61fc9155afd4c469eb3d6c1b"
 dependencies = [
- "errno 0.2.8",
+ "errno 0.3.14",
  "libc",
 ]
 
