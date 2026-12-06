@@ -156,7 +156,7 @@ pub fn open_rest(s: &App) -> Option<std::time::Duration> {
         rest.remove(0)
     };
     rune::marks::mark("window.rest.open");
-    let _ = rune::open_window(window(Window::new(next.0, false), next.1, &s.diag.diagnostics));
+    let _ = rune::open_window(window(Window::new(next.0, false), next.1, &s.diag.diagnostics, false));
     (!REST.lock().unwrap_or_else(|e| e.into_inner()).is_empty()).then_some(std::time::Duration::ZERO)
 }
 
@@ -174,7 +174,7 @@ pub fn launch(diagnostics: crate::diagnostics::Diagnostics) {
         // Nothing saved (a new profile): where Desktop's first window opens.
         let frame = |id: &str| store::load_frame(id).and_then(|f| super::placement::fit(f, displays)).or_else(|| super::placement::first(displays));
         *REST.lock().unwrap_or_else(|e| e.into_inner()) = ids.iter().skip(1).map(|id| (id.clone(), frame(id))).collect();
-        vec![window(Window::new(ids[0].clone(), fresh), frame(&ids[0]), &diagnostics).boxed()]
+        vec![window(Window::new(ids[0].clone(), fresh), frame(&ids[0]), &diagnostics, true).boxed()]
     });
 }
 
@@ -232,12 +232,12 @@ pub(super) fn open(s: &App, w: Window, frame: Option<Frame>, inactive: bool) -> 
         ids.push(w.id.clone());
         store::save_ids(&ids);
     }
-    let spec = window(w, frame, &s.diag.diagnostics);
+    let spec = window(w, frame, &s.diag.diagnostics, false);
     Some(rune::open_window(if inactive { spec.inactive() } else { spec }))
 }
 
 /// Window `w`'s spec: the app, at `frame` when it has one.
-fn window(mut w: Window, frame: Option<Frame>, diagnostics: &crate::diagnostics::Diagnostics) -> WindowSpec<App> {
+fn window(mut w: Window, frame: Option<Frame>, diagnostics: &crate::diagnostics::Diagnostics, opening: bool) -> WindowSpec<App> {
     w.placement = super::placement::Placement::opening(frame.as_ref());
     w.scale = display_scale(frame.as_ref()).unwrap_or(0.0);
     let (id, life, is_settings) = (w.id.clone(), w.life, w.is_settings());
@@ -253,6 +253,12 @@ fn window(mut w: Window, frame: Option<Frame>, diagnostics: &crate::diagnostics:
     let app = crate::rune_app(app_spec).init(move || {
         let mut app = App::new_in(w);
         *app.diag.diagnostics = app_diagnostics;
+        #[cfg(not(target_arch = "wasm32"))]
+        if opening {
+            crate::view::opening::arm(&mut app);
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = opening;
         app
     });
     // The saved layout's titlebar before the window exists: the first frame is drawn once.
@@ -339,6 +345,9 @@ fn window(mut w: Window, frame: Option<Frame>, diagnostics: &crate::diagnostics:
         // On non-macOS, closing the last window quits the app: hold the first quit once to tell
         // the user that the background service keeps running (`opencode#66499`).
         .on_close_request(|s, tx| {
+            if crate::files::editor::hold_close(s, tx) {
+                return rune::CloseResponse::Defer;
+            }
             #[cfg(not(target_arch = "wasm32"))]
             if !s.window.is_settings() && !cfg!(target_os = "macos") && !s.other_windows() && crate::background_notice::holds_quit(s, tx) {
                 return rune::CloseResponse::Defer;
@@ -347,6 +356,7 @@ fn window(mut w: Window, frame: Option<Frame>, diagnostics: &crate::diagnostics:
         })
         // Quitting (File > Quit, the Quit command) installs a ready update on the way out too, as
         // closing the last window does; the second call of the two does nothing.
+        .on_quit_request(crate::files::editor::quit_request)
         .on_quit(|s, _| {
             if !s.window.is_settings() {
                 crate::plugin_host::on_app_before_quit(Some(s));

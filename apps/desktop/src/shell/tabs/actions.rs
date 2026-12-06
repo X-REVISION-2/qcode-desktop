@@ -11,6 +11,7 @@ use crate::{App, Route, TabStatus, shortcuts};
 pub(crate) enum NavSurface {
     Narrow,
     Inbox,
+    ProjectTree,
     Customize,
     Recent,
     ConsolidatedList,
@@ -577,13 +578,12 @@ impl App {
         if self.narrow() {
             return NavSurface::Narrow;
         }
-        if self.settings.new_navigation_enabled() {
-            return match self.settings.new_navigation.mode {
+        match self.tab_layout() {
+            crate::layout_state::TabLayout::Projects => NavSurface::ProjectTree,
+            _ if self.settings.new_navigation_enabled() => match self.settings.new_navigation.mode {
                 crate::settings::new_navigation::NavMode::Sessions => NavSurface::NewNavSessions,
                 crate::settings::new_navigation::NavMode::Tabs => NavSurface::NewNavTabs,
-            };
-        }
-        match self.tab_layout() {
+            },
             crate::layout_state::TabLayout::Inbox => NavSurface::Inbox,
             crate::layout_state::TabLayout::Vertical => match self.settings.sidebar_organize.effective() {
                 crate::settings::Organize::Customize => NavSurface::Customize,
@@ -617,6 +617,7 @@ impl App {
                 let drafts = crate::view::inbox::draft_ids(self);
                 self.inbox_order().visible_uids(ui, &drafts)
             }
+            NavSurface::ProjectTree => crate::view::sidebar::project_tree::visible_uids(self),
             NavSurface::Customize => crate::view::sidebar::customized::visible_uids(self),
             NavSurface::Recent => crate::view::sidebar::recent::recent_visible_uids(self),
             NavSurface::ConsolidatedList => crate::view::sidebar::recent::consolidated_list_visible_uids(self),
@@ -680,6 +681,7 @@ impl App {
             (
                 Route::Session { id, server },
                 NavSurface::Inbox
+                | NavSurface::ProjectTree
                 | NavSurface::Recent
                 | NavSurface::ConsolidatedList
                 | NavSurface::ConsolidatedSections

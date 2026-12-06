@@ -54,7 +54,7 @@ fn fixed(item: MenuItem<App>, keys: &str) -> MenuItem<App> {
     }
 }
 
-fn items_in(app: Option<&App>) -> Vec<MenuItem<App>> {
+fn items_in(app: Option<&App>, include_playground: bool) -> Vec<MenuItem<App>> {
     let all_plugins = crate::plugin_host::menubar_items_in(app);
     let (app_plugins, other_plugins): (Vec<_>, Vec<_>) =
         all_plugins.iter().partition(|e| e.menu == "app");
@@ -63,7 +63,7 @@ fn items_in(app: Option<&App>) -> Vec<MenuItem<App>> {
         file(),
         edit(),
         crate::find::menu_items(),
-        view(),
+        view(include_playground),
         crate::history::menu_items(),
         go(),
         help(),
@@ -223,8 +223,8 @@ fn edit() -> Vec<MenuItem<App>> {
 
 /// Reload, Toggle Developer Tools and Toggle Full Screen take the keys Electron's roles give
 /// them; Developer Tools are Rune's knobs.
-fn view() -> Vec<MenuItem<App>> {
-    vec![
+fn view(include_playground: bool) -> Vec<MenuItem<App>> {
+    let mut items = vec![
         keyed(MenuItem::new(t!("desktop.menu.toggleSidebar"), |s: &mut App, tx: &mut Tx| run(s, Act::ToggleSidebar, tx)).id("View/ToggleSidebar").menu("View"), Bind::Sidebar).keys_first(),
         keyed_plugin(MenuItem::new(t!("desktop.menu.toggleTerminal"), |s: &mut App, tx: &mut Tx| run(s, Act::ToggleTerminal, tx)).id("View/ToggleTerminal").menu("View"), crate::keymap::TERMINAL_TOGGLE).keys_first(),
         MenuItem::separator().menu("View"),
@@ -236,7 +236,11 @@ fn view() -> Vec<MenuItem<App>> {
         fixed(MenuItem::new(t!("desktop.menu.zoomOut"), |s: &mut App, tx: &mut Tx| run(s, Act::ZoomOut, tx)).id("View/ZoomOut").menu("View"), "mod+-").keys_first(),
         MenuItem::separator().menu("View"),
         fixed(MenuItem::new(t!("desktop.menu.toggleFullScreen"), |s: &mut App, tx: &mut Tx| run(s, Act::FullScreen, tx)).id("View/ToggleFullScreen").menu("View"), "ctrl+mod+f").keys_first(),
-    ]
+    ];
+    if include_playground && cfg!(feature = "stories") && std::env::var_os("RUNE_PLAYGROUND").is_none_or(|value| value != "0") {
+        items.push(fixed(MenuItem::new("Playground", |_: &mut App, tx: &mut Tx| tx.toggle_playground()).id("rune.playground").menu("View"), "mod+shift+d"));
+    }
+    items
 }
 
 /// After Back and Forward (`history::menu_items`).
@@ -268,7 +272,7 @@ fn help() -> Vec<MenuItem<App>> {
 /// Every window is an App with these items; the key window's are on the menu bar (Rune), and
 /// they act in that window.
 pub fn install(app: rune::App<App>) -> rune::App<App> {
-    let app = items_in(None).into_iter().fold(app, |a, i| a.menu_item(i));
+    let app = items_in(None, false).into_iter().fold(app, |a, i| a.menu_item(i));
     HANDLES.lock().unwrap_or_else(|e| e.into_inner()).push(app.handle());
     app
 }
@@ -279,7 +283,7 @@ pub fn install(app: rune::App<App>) -> rune::App<App> {
 /// the keymap each time it opens, Rune has no native menu and this does nothing.
 pub fn refresh_in(app: Option<&App>) {
     for handle in HANDLES.lock().unwrap_or_else(|e| e.into_inner()).iter() {
-        handle.set_menu(items_in(app)).ok();
+        handle.set_menu(items_in(app, true)).ok();
     }
 }
 

@@ -34,7 +34,7 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
         .key("titlebar")
         .height(chrome.row_h)
         .top_padding(chrome.row_pad)
-        .leading_padding(leading_pad(top, chrome.caption_row, insets.leading, *s.zoom))
+        .leading_padding(leading_pad(top || chrome.layout == TabLayout::Projects, chrome.caption_row, insets.leading, *s.zoom))
         .fill(p.bg_deep)
         // Right to left the row runs from the caption buttons, which stay on the right
         // (`titlebar.tsx:192`), as the traffic lights stay on the left.
@@ -58,13 +58,18 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
         }
         return Some(built.build(crate::palette::kit(p)));
     }
+    // qcode keeps the layout switch in the same titlebar position in both views.
+    if !cfg!(target_arch = "wasm32") && (top || chrome.layout == TabLayout::Projects) {
+        let target = if top { TabLayout::Projects } else { TabLayout::Horizontal };
+        bar = bar.leading(layout_button(p, target));
+    }
     if !top {
-        return Some(bar.leading(toggle_button(s, p, *s.sidebar_open)).build(crate::palette::kit(p)));
+        return Some(crate::stories::editor::part(s, "shell.titlebar", bar.leading(toggle_button(s, p, *s.sidebar_open)).build(crate::palette::kit(p))));
     }
     // `-me-0.5`: the first tab's avatar 10 from Search, past the row's gap and the tab's own inset (#63108).
     // Consolidated navigation searches inline on Home (`titlebar.tsx`, #64668).
     let proto = s.settings.navigation_prototype();
-    let search = (!proto).then(|| search_button(p));
+    let search = (!proto).then(|| search_button(s, p));
     let nav = row().key("titlebar-nav").gap(2.0).mr(-2.0).center_y().child(home_button(s, p)).children(search).child(automations_button(s, p));
     let pinned_bar = super::sidebar::pinned_area::horizontal(s, p);
     // Under Settings › Group tabs each project's or server's tabs stand together, the tabs with
@@ -94,8 +99,8 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
     // A divider takes its point and one more gap of the row.
     let fits = full_strip_w(visible_indices.len()) + sections.breaks.len() as f32 * 7.0;
     let viewport = cx.layout_with(STRIP, move |r| (r[2] < fits).then_some(r[2])).flatten();
-    let strip = super::tab_strip::tab_strip_filtered(s, p, STRIP, TabOrientation::Horizontal, viewport, Some(new_button(p)), &visible_indices, sections);
-    let bar = bar.leading(nav);
+    let strip = crate::stories::editor::part(s, "shell.tab_strip", super::tab_strip::tab_strip_filtered(s, p, STRIP, TabOrientation::Horizontal, viewport, Some(new_button(p)), &visible_indices, sections));
+    let bar = bar.leading(crate::stories::editor::part(s, "shell.navigation", nav));
     let mut bar = match pinned_bar {
         Some(pins) => bar.leading(pins),
         None => bar,
@@ -107,7 +112,7 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
         };
         bar = bar.trailing(items);
     }
-    Some(bar.tabs(strip).build(crate::palette::kit(p)))
+    Some(crate::stories::editor::part(s, "shell.titlebar", bar.tabs(strip).build(crate::palette::kit(p))))
 }
 
 /// Points before the row's first control: `ps-3.5` on Windows, `ps-[sidebar-inset - 2]` beside
@@ -127,7 +132,7 @@ fn leading_pad(top: bool, caption_row: bool, lights: f32, zoom: f32) -> f32 {
 
 /// A titlebar icon button (`IconButton` ghost-muted large, `!w-9`): 36 × 28, the hover wash,
 /// a press brightening the icon to base ink, and the pressed wash with base ink while `pressed`.
-fn nav_button(p: &Pal, key: &str, label: &str, glyph: &'static Icon, pressed: bool) -> El {
+fn nav_button(p: &Pal, key: &str, label: &str, glyph: El, pressed: bool) -> El {
     let b = row()
         .key(key.to_owned())
         .role("button")
@@ -141,13 +146,29 @@ fn nav_button(p: &Pal, key: &str, label: &str, glyph: &'static Icon, pressed: bo
         // hover rule, whose `:not([data-expanded])` makes it the more specific, so the hover wash stays.
         .press_color(p.icon)
         .hover_motion(INSTANT, INSTANT)
-        .child(icon(glyph, 16.0).color(if pressed { p.icon } else { p.icon_muted }));
+        .child(glyph);
     if pressed { b.fill(p.pressed) } else { b }
+}
+
+/// The window outline and two tabs in its top strip.
+static TOP_TABS: Icon = Icon {
+    name: "top-tabs",
+    view: 16.0,
+    body: r#"<path d="M1.5 5.5H14.5V13.5H1.5ZM1.5 5.5V2.5H6.5V5.5M7.5 5.5V2.5H12.5V5.5" fill="none" stroke="currentColor" stroke-linejoin="round"/>"#,
+};
+
+fn layout_button(p: &Pal, target: TabLayout) -> El {
+    let label = target.label();
+    let glyph = if target == TabLayout::Projects { &ic::MENU } else { &TOP_TABS };
+    nav_button(p, "project-layout-toggle", label, icon(glyph, 16.0).color(p.icon_muted), false)
+        .help(label)
+        .on_press_tx(move |s: &mut App, tx: &mut Tx| s.set_tab_layout(target, tx))
 }
 
 fn home_button(s: &App, p: &Pal) -> El {
     let home = s.route == Route::Home && !s.settings_open();
     let (label, glyph) = super::sidebar::pinned_area::home_label(s);
+    let glyph = crate::stories::editor::symbol(s, crate::stories::editor::HOME, glyph, 16.0, if home { p.icon } else { p.icon_muted });
     nav_button(p, "home", label, glyph, home)
         .help(label).help_keys(crate::keymap::Bind::Home.keycaps())
         .matched(NAV_HOME).matched_crop().motion(GLIDE)
@@ -158,14 +179,16 @@ fn home_button(s: &App, p: &Pal) -> El {
 
 fn automations_button(s: &App, p: &Pal) -> El {
     let open = *s.route == Route::Automations && !s.settings_open();
-    nav_button(p, "automations", t!("automations.title"), &crate::automations::CLOCK, open)
+    let glyph = icon(&crate::automations::CLOCK, 16.0).color(if open { p.icon } else { p.icon_muted });
+    nav_button(p, "automations", t!("automations.title"), glyph, open)
         .help(t!("automations.title"))
         .matched(NAV_AUTOMATIONS).matched_crop().motion(GLIDE)
         .on_press_tx(|s: &mut App, tx: &mut Tx| crate::automations::toggle(s, tx))
 }
 
-fn search_button(p: &Pal) -> El {
-    nav_button(p, "search", t!("command.session.search"), &ic::MAGNIFYING_GLASS, false)
+fn search_button(s: &App, p: &Pal) -> El {
+    let glyph = crate::stories::editor::symbol(s, crate::stories::editor::SEARCH, &ic::MAGNIFYING_GLASS, 16.0, p.icon_muted);
+    nav_button(p, "search", t!("command.session.search"), glyph, false)
         .help(t!("command.session.search")).help_keys(crate::keymap::Bind::SessionSearch.keycaps())
         .matched(NAV_SEARCH).matched_crop().motion(GLIDE)
         .on_press_tx(|s: &mut App, tx: &mut Tx| {

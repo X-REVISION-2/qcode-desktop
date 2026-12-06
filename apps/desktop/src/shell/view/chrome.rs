@@ -82,7 +82,7 @@ pub(crate) fn titlebar_height(zoom: f32) -> f32 {
 pub(crate) fn mac_titlebar(layout: TabLayout, zoom: f32, bottom: bool) -> Titlebar {
     match layout {
         TabLayout::Horizontal if bottom => Titlebar::new((TOP_ROW_H * zoom).round()).traffic_lights(14.0, 14.0),
-        TabLayout::Horizontal => Titlebar::new((TOP_ROW_H * zoom).round()).traffic_lights(14.0, (22.0 * zoom - 7.0).round()),
+        TabLayout::Horizontal | TabLayout::Projects => Titlebar::new((TOP_ROW_H * zoom).round()).traffic_lights(14.0, (22.0 * zoom - 7.0).round()),
         TabLayout::Vertical | TabLayout::Inbox => Titlebar::new(TITLEBAR_H).traffic_lights((27.0 * zoom - 7.0).round(), (32.0 * zoom - 7.0).round()),
     }
 }
@@ -125,7 +125,7 @@ pub(crate) fn set_chrome(insets: ChromeInsets, zoom: f32, scale: f32, layout: Ta
         // A narrow page's top row keeps 16 under a top safe area, 8 without one (`titlebar.tsx`'s
         // `mobileTopClearance`: `max(8px, min(16px, env(safe-area-inset-top) * 1000))`).
         _ if layout == TabLayout::Horizontal && narrow && !bottom && notch => (TOP_ROW_H + 8.0, TOP_ROW_PAD + 8.0),
-        _ if layout == TabLayout::Horizontal => (TOP_ROW_H, TOP_ROW_PAD),
+        _ if matches!(layout, TabLayout::Horizontal | TabLayout::Projects) => (TOP_ROW_H, TOP_ROW_PAD),
         _ => (0.0, 0.0),
     };
     let hairline = scale.floor().max(1.0) / scale;

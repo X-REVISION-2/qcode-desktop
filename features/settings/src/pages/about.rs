@@ -12,6 +12,7 @@ use opencode_i18n::t;
 use rune::{Cursor, El, Icon, Link, LinkPaint, TextStyle, Tx, col, el, icon, row, text};
 use opencode_ui::focus::FocusExt;
 use opencode_ui::palette::Pal;
+use opencode_ui::qcode_wordmark::{ADVANCE, HEIGHT, LETTERS as LETTER_COUNT, WIDTH};
 
 pub use self::notices::{NoticesState, close as close_notices, dialog as notices_dialog};
 use crate::host::SettingsHost;
@@ -127,7 +128,7 @@ fn build_about_page<H: SettingsHost + 'static>(s: &H, p: &Pal, others: u32, vers
     let illustrator_links: Vec<(String, String)> = ILLUSTRATORS.iter().map(|w| ((*w).to_owned(), profile(w))).collect();
     let ink = p.muted;
     let (stem, weak) = (ink.alpha(ink.a * 0.2), ink.alpha(ink.a * 0.2 * 0.3));
-    let wordmark = wordmark(&s.settings_pages().wordmark.letters, 178.0 / 234.0, stem, weak).key("settings-about-wordmark");
+    let wordmark = wordmark(&s.settings_pages().wordmark.letters, 32.0 / HEIGHT as f32, stem, weak).key("settings-about-wordmark");
     let clipped = |key: &str, glyph: &'static Icon, w: f32, h: f32| el().key(key.to_owned()).size(w, h).clip_soft(0.0).child(icon(glyph, w));
     let content = col()
         .key("settings-about-content")
@@ -158,6 +159,22 @@ fn build_about_page<H: SettingsHost + 'static>(s: &H, p: &Pal, others: u32, vers
                 .child(line("illustrated", t!("settings.about.firstIllustrated"), false)),
         )
         .child(site)
+        .children(if cfg!(debug_assertions) {
+            vec![row()
+                .key("settings-about-playground")
+                .role("button")
+                .label("Open playground")
+                .h(28.0)
+                .px(8.0)
+                .radius(4.0)
+                .center_y()
+                .hover(p.layer2)
+                .focus_default(p)
+                .on_press_tx(|_: &mut H, tx: &mut Tx| tx.open_playground())
+                .child(text("Open playground").font(BODY).color(p.muted))]
+        } else {
+            Vec::new()
+        })
         .child(
             col()
                 .key("settings-about-details")
@@ -183,8 +200,8 @@ fn build_about_page<H: SettingsHost + 'static>(s: &H, p: &Pal, others: u32, vers
     col().key("settings-about").w_full().px(24.0).items_center().child(content)
 }
 
-/// The wordmark's letters, as `AnimatedWordmark` spells it: o p e n c o d e.
-const TARGET: [u8; 8] = [6, 4, 0, 5, 2, 0, 0, 0];
+/// The wordmark's letters, as `AnimatedWordmark` spells it: q c o d e.
+const TARGET: [u8; LETTER_COUNT] = [6, 4, 0, 5, 2];
 /// The letters a scramble draws from: o, p, e, n, c, d.
 const CHOICES: u8 = 7;
 /// Each letter's rects in its 24 by 42 cell (`settings-about-letter-*`), `true` for its shadow.
@@ -207,7 +224,7 @@ const TICK: f64 = 0.075;
 /// 6 to 13, then stays right. Under Reduce Motion it is spelled at once.
 #[derive(Clone, Copy)]
 pub struct Wordmark {
-    pub letters: [u8; 8],
+    pub letters: [u8; LETTER_COUNT],
     scramble: Scramble,
     clock: f64,
 }
@@ -216,7 +233,7 @@ pub struct Wordmark {
 enum Scramble {
     Still,
     Pending { since: f64 },
-    Running { start: f64, settles: [u8; 8], drawn: u8 },
+    Running { start: f64, settles: [u8; LETTER_COUNT], drawn: u8 },
 }
 
 enum Event {
@@ -241,7 +258,7 @@ impl Wordmark {
         self.step(Event::Active(active), |_| 0.0);
     }
 
-    /// Formats the current 8 letters as a string (for diagnostic traces).
+    /// Formats the current letters as a string (for diagnostic traces).
     pub fn letters_string(&self) -> String {
         const NAMES: [char; 7] = ['o', 'p', 'e', 'n', 'c', 'd', 'q'];
         self.letters.iter().map(|&l| NAMES[usize::from(l) % NAMES.len()]).collect()
@@ -263,8 +280,8 @@ impl Wordmark {
             }
             (Scramble::Pending { since }, Event::Poll { now, .. }) => {
                 let seed = now.to_bits();
-                let starts: [u8; 8] = std::array::from_fn(|_| pick(&mut next_unit, seed, CHOICES));
-                let settles: [u8; 8] = std::array::from_fn(|_| 6 + pick(&mut next_unit, seed, 8));
+                let starts: [u8; LETTER_COUNT] = std::array::from_fn(|_| pick(&mut next_unit, seed, CHOICES));
+                let settles: [u8; LETTER_COUNT] = std::array::from_fn(|_| 6 + pick(&mut next_unit, seed, 8));
                 self.letters = starts;
                 self.scramble = Scramble::Running { start: since, settles, drawn: 0 };
                 let fx = self.step(Event::Poll { now, reduced: false }, next_unit);
@@ -276,7 +293,7 @@ impl Wordmark {
                 let tick = tick.min(last);
                 let seed = now.to_bits();
                 for at in drawn + 1..=tick {
-                    for i in 0..8 {
+                    for i in 0..LETTER_COUNT {
                         self.letters[i] = if at >= settles[i] { TARGET[i] } else { pick(&mut next_unit, seed, CHOICES) };
                     }
                 }
@@ -336,16 +353,14 @@ pub fn poll(s: &mut dyn SettingsHost, now: f64, tx: &mut Tx) -> bool {
     fx.drew
 }
 
-/// The wordmark spelling `letters`, `k` points a unit of its 234 by 42 grid, each letter 30 on.
-/// Matches `.settings-about-wordmark { width: 178px; height: 32px; }` (avoiding `42 * 178/234 = 31.95`
-/// flooring by 1 px at 1.5x scale).
-fn wordmark(letters: &[u8; 8], k: f32, stem: rune::Color, weak: rune::Color) -> El {
-    let mut logo = el().size((234.0 * k).round(), (42.0 * k).round()).dir(rune::Direction::Ltr).pixel_snap(false);
-    for (i, &letter) in letters.iter().take(5).enumerate() {
+/// Renders the scrambling glyphs on the same grid as the draft wordmark.
+fn wordmark(letters: &[u8; LETTER_COUNT], k: f32, stem: rune::Color, weak: rune::Color) -> El {
+    let mut logo = el().size((WIDTH as f32 * k).round(), (HEIGHT as f32 * k).round()).dir(rune::Direction::Ltr).pixel_snap(false);
+    for (i, &letter) in letters.iter().enumerate() {
         for &(x, y, w, h, shadow) in LETTERS[usize::from(letter) % LETTERS.len()] {
             logo = logo.child(
                 el().key(format!("l{i}-{x}-{y}-{w}-{h}"))
-                    .absolute((x + [0.0, 48.0, 96.0, 150.0, 210.0][i]) * k, y * k)
+                    .absolute((x + i as f32 * ADVANCE as f32) * k, y * k)
                     .size(w * k, h * k)
                     .fill(if shadow { weak } else { stem }),
             );

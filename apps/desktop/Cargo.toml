@@ -1,6 +1,6 @@
 [package]
 name = "opencode-desktop"
-version = "0.0.1"
+version = "0.4.0-beta.1"
 description = "OpenCode (Rune), the native Rune desktop client for OpenCode"
 edition.workspace = true
 license.workspace = true
@@ -82,6 +82,7 @@ opencode-ui = { path = "../../crates/opencode-ui" }
 opencode-plugin-runtime = { path = "../../crates/opencode-plugin-runtime" }
 opencode-plugin-spec = { path = "../../crates/opencode-plugin-spec" }
 project-icon = { path = "../../crates/project-icon" }
+rune-fx.workspace = true
 rune-knobs.workspace = true
 rune-parts = { path = "../../crates/rune-parts", features = ["view"] }
 # The plugins (`plugin_host`), run on PsychoScript (JS).

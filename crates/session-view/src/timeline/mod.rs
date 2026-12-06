@@ -236,7 +236,10 @@ pub fn timeline<S: TimelineHost>(s: &S, p: &Pal, id: &str, t: Option<&Transcript
     // Eager construction is the benchmark and regression-test reference.
     if eager && let Some(t) = t {
         stack = stack.virtualize(80.0)
-            .children((0..specs.len()).filter_map(|i| specs.get(i)).map(|r| marks.row(&r.key, r.build(s, p, t, &specs, e.word_fade, latest_copy).key(r.key.clone()))));
+            .children((0..specs.len()).filter_map(|i| specs.get(i)).map(|r| {
+                let row = r.build(s, p, t, &specs, e.word_fade, latest_copy).key(r.key.clone());
+                marks.row(&r.key, s.timeline_row_view(&r.key, row))
+            }));
     } else if t.is_some() {
         let layout = row_height::layout(s, p, id);
         let height_id = id.to_owned();
@@ -265,7 +268,7 @@ pub fn timeline<S: TimelineHost>(s: &S, p: &Pal, id: &str, t: Option<&Transcript
                     r.build(s, &p, t, &specs, e.word_fade, latest_copy), row_height::shape(s, t, r, layout),
                 )).unwrap_or_else(|| (col(), None));
                 let row_el = if s.timeline_highlighted_row(&id) == Some(r.key.as_str()) { row_el.fill(p.accent.alpha(0.12)).radius(8.0) } else { row_el };
-                marks.row_shaped(&r.key, row_el, shape).focus_return(format!("scroll-{id}"))
+                marks.row_shaped(&r.key, s.timeline_row_view(&r.key, row_el), shape).focus_return(format!("scroll-{id}"))
             },
         ).virtual_rows_version(version)
             // Desktop mounts the visible rows plus a small overscan (`packages/app/src/

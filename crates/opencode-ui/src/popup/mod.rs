@@ -85,6 +85,11 @@ pub trait PopupHost: Sized {
     /// Current frame clock in seconds, used to expire native AppKit repost-suppression windows.
     fn clock(&self) -> f64;
 
+    /// Customize the root of the drawn popup before it is positioned against its anchor.
+    fn popup_surface(&self, surface: El) -> El {
+        surface
+    }
+
     /// Called when a drawn popup takes keyboard focus (either its search field or its menu
     /// surface), allowing the host to blur active text editors such as the session composer.
     fn on_focus_taken(&mut self) {}

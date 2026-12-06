@@ -285,7 +285,9 @@ pub fn build() -> Kernel<App> {
         .register_slot(&crate::plugin_host::aux_windows::AUX_HOST)
         .register_slot(&crate::popup::FALLBACK_SEQ)
         .register_slot(&crate::tick::NOW_MINUTE)
-        .register_slot(&crate::tick::NOW_SECOND);
+        .register_slot(&crate::tick::NOW_SECOND)
+        .register_slot(&crate::stories::editor::EDITOR)
+        .register_slot(&crate::appearance::custom_themes::EDITOR);
     #[cfg(feature = "stories")]
     b.register_slot(&crate::stories::prototypes::status_activity::LAB);
     let kernel = b.build();
@@ -306,6 +308,8 @@ fn register_core_systems(b: &mut KernelBuilder<App>) {
     b.register_slot(&crate::tabs::navigation_switch::NAV_SWITCH);
     b.register_slot(&crate::view::sidebar::recent_view::RECENT_VIEW);
     b.register_slot(&crate::view::home::tip::PROVIDER_TIP);
+    #[cfg(not(target_arch = "wasm32"))]
+    crate::view::opening::register(b);
     b.add_visibility("status_toast.visibility", |s, shown, tx| {
         crate::status_toast::visibility(s, shown, tx);
     });
@@ -362,6 +366,7 @@ fn register_core_systems(b: &mut KernelBuilder<App>) {
             false
         }
     });
+    b.schedule(stage::INGEST_LOCAL, "playground.editor", crate::stories::editor::poll);
     b.schedule(stage::INGEST_LOCAL, "glitch.poll", |s, _, tx| {
         crate::glitch::poll(s, tx)
     });

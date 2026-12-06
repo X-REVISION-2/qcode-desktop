@@ -69,6 +69,15 @@ rune_register::slice!(pub(crate) SCENE_LIST: Scene);
 
 rune_register::register!(SCENE_LIST: Scene = [
     ("home", |_| {}),
+    ("Scenes/Home sidebar", |s| {
+        *s.route = Route::Home;
+        side_tabs(s);
+    }),
+    ("Scenes/Session sidebar", |s| {
+        open_scene(s);
+        s.finish_stream();
+        side_tabs(s);
+    }),
     ("session", |s| {
         open_scene(s);
         s.finish_stream();

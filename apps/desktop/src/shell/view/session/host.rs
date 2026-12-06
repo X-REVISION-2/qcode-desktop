@@ -13,6 +13,10 @@ use crate::{
 use crate::app::CODE_WRAP;
 
 impl session_view::TimelineHost for App {
+    fn timeline_row_view(&self, key: &str, row: rune::El) -> rune::El {
+        crate::stories::editor::timeline_row(self, key, row)
+    }
+
     fn knobs(&self) -> &rune_knobs::Knobs {
         &self.diag.knobs
     }

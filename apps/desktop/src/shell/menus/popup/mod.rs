@@ -95,6 +95,10 @@ pub fn surface(p: &Pal, menu: &Menu, active: Option<usize>) -> El {
 }
 
 impl opencode_ui::popup::PopupHost for App {
+    fn popup_surface(&self, node: El) -> El {
+        crate::stories::editor::surface(self, crate::stories::editor::POPUP, node)
+    }
+
     fn popup(&self) -> &Popup {
         &self.popup
     }

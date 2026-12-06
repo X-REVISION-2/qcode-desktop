@@ -84,7 +84,7 @@ pub(super) fn session_body(s: &App, p: &Pal, id: &str, page: El, with_header: bo
                 let saved = s.session(shown).is_none().then(|| s.tabs.iter().find(|t| t.id == shown && t.kind == crate::tabs::TabKind::Session && !t.title.is_empty())).flatten().map(|t| {
                     opencode_kit::model::SessionInfo { id: t.id.clone(), title: t.title.clone(), directory: t.directory.clone(), ..Default::default() }
                 });
-                let head = with_header.then(|| header(s, p, s.session(shown).or(saved.as_ref()), t));
+                let head = with_header.then(|| crate::stories::editor::part(s, "session.header", header(s, p, s.session(shown).or(saved.as_ref()), t)));
                 let scroll = session_view::timeline::timeline(s, p, shown, t, lane, head);
                 session_view::jump::timeline_scroll(s, p, shown, scroll, has_pills)
             });
@@ -113,11 +113,12 @@ pub(super) fn session_body(s: &App, p: &Pal, id: &str, page: El, with_header: bo
                 let saved = s.session(id).is_none().then(|| s.tabs.iter().find(|t| t.id == id && t.kind == crate::tabs::TabKind::Session && !t.title.is_empty())).flatten().map(|t| {
                     opencode_kit::model::SessionInfo { id: t.id.clone(), title: t.title.clone(), directory: t.directory.clone(), ..Default::default() }
                 });
-                header(s, p, s.session(id).or(saved.as_ref()), t)
+                crate::stories::editor::part(s, "session.header", header(s, p, s.session(id).or(saved.as_ref()), t))
             });
             col().key("timeline-area").grow(1.0).w_full().children(head)
         }
     };
+    let timeline = crate::stories::editor::surface(s, crate::stories::editor::TIMELINE, timeline);
     let mut page = page
         .on_layout_tx(|s: &mut App, r: [f32; 4], tx: &mut Tx| {
             s.kernel.slots.get_mut(&crate::message_nav::MESSAGE_NAV).page = Some(r);
@@ -126,9 +127,9 @@ pub(super) fn session_body(s: &App, p: &Pal, id: &str, page: El, with_header: bo
         // Only held content belongs to the tab we left. In particular a completed size
         // refusal contains real, selectable output and a working Copy preview action.
         .child(if s.opening.as_ref().is_some_and(|o| !o.loading()) { timeline.inert() } else { timeline })
-        .child(composer_dock(s, p));
+        .child(crate::stories::editor::part(s, "session.composer_dock", composer_dock(s, p)));
     page = page.children(s.diag.debug.then(|| status_bar(s, p, info)));
-    page
+    crate::stories::editor::part(s, "session.page", page)
 }
 
 /// The pills over the composer: the subagent capsule, then the todo pill beside it.
