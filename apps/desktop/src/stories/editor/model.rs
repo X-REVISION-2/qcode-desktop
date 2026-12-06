@@ -202,7 +202,7 @@ impl Field {
             Self::Ink => matches!(target.kind, Kind::Text | Kind::Icon),
             Self::Family | Self::Size | Self::Weight | Self::LineHeight => target.kind == Kind::Text,
             Self::Glyph => target.kind == Kind::Icon,
-            Self::Effect | Self::EffectColor | Self::EffectIntensity | Self::EffectRadius => target.id == COMPOSER_AURA.id,
+            Self::Effect | Self::EffectColor | Self::EffectIntensity | Self::EffectRadius => target.id == COMPOSER.id,
             _ => true,
         }
     }
@@ -222,6 +222,10 @@ impl Field {
             Self::Size | Self::LineHeight => number(value, 1.0, 256.0).is_some(),
             Self::Width | Self::Height => number(value, 1.0, 4096.0).is_some(),
         }
+    }
+
+    pub(super) fn is_effect(self) -> bool {
+        matches!(self, Self::Effect | Self::EffectColor | Self::EffectIntensity | Self::EffectRadius)
     }
 
     pub(super) fn is_color(self) -> bool {
@@ -577,13 +581,17 @@ pub(crate) fn prompt_style(s: &App, font: rune::TextStyle, color: Color) -> (run
     typography(s, target("composer.prompt").expect("prompt target"), font, color)
 }
 
+/// How far the aura reaches past the prompt box's edge, in points.
+const AURA_BLEED: f32 = 40.0;
+
 /// The prompt's aura slot: shown while the prompt is selected or the playground is editing.
 pub(crate) fn prompt_aura(s: &App, focused: bool) -> Option<El> {
     let editor = state(s);
     if !focused && !editor.editing() {
         return None;
     }
-    let patch = effective(editor, COMPOSER_AURA, COMPOSER_AURA.id, &editor.profile);
+    let mut patch = effective(editor, COMPOSER, COMPOSER.id, &editor.profile);
+    patch.values.retain(|field, _| field.is_effect());
     let style = patch
         .get(Field::Effect)
         .and_then(|name| AURA_STYLES.iter().position(|&style| style == name))
@@ -598,6 +606,8 @@ pub(crate) fn prompt_aura(s: &App, focused: bool) -> Option<El> {
         .key("composer-aura")
         .inert()
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .radius(session_view::composer::RADIUS)
+        .effect_bleed(AURA_BLEED)
         .effect(crate::shell::chrome::aura::MARK)
         .effect_data([style as f32, color as f32, intensity, radius]);
     Some(decorate(s, COMPOSER_AURA, COMPOSER_AURA.id, node, &patch))
