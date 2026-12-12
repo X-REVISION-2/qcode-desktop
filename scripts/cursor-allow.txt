@@ -104,3 +104,5 @@ apps/desktop/src/plugin_host/runtime/trust.rs | selectable | 1 | a plugin's orig
 apps/desktop/src/surfaces/browser/prompts/view.rs | selectable | 1 | a page prompt's message: packages/gui-plugins/src/browser/refusal-bar.tsx:102 select-text
 apps/desktop/src/session/composer/location_missing/view.rs | selectable | 1 | the missing location's path: packages/app/src/session/composer/location-missing.css:46 user-select: text
 apps/desktop/src/surfaces/automations/parts.rs | selectable | 1 | Automations inspector content box (prompt/code/output): packages/app/src/automations/view.tsx:251 select-text
+# Knowledge documents show selectable content, like the official app’s selectable automation text.
+apps/desktop/src/surfaces/knowledge/view.rs | selectable | 1 | packages/app/src/automations/view.tsx:252 selectable document text
