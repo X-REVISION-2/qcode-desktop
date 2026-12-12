@@ -149,6 +149,7 @@
   "rune.command.dev.demoPause": "Pausar demostración",
   "rune.command.dev.demoReplay": "Repetir demostración",
   "rune.command.dev.knobs": "Controles de ajuste",
+  "rune.command.dev.playground": "Patio de modelos",
   "rune.command.dev.rewind": "Congelar el último minuto",
   "rune.command.edit.pastePlain": "Pegar como texto sin formato",
   "rune.command.file.browse": "Explorar archivos",

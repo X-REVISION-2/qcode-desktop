@@ -73,14 +73,14 @@ fn open_tab_menu(host: &mut dyn NarrowHost, uid: &str, press: PointerPress, tx: 
 pub fn trigger<H: NarrowHost + 'static>(s: &H, p: &Pal) -> El {
     let current = s.current_tab_uid();
     let tab = current.as_deref().and_then(|uid| s.narrow_tab(uid));
-    let lead = match &tab {
-        None => icon(&SESSIONS_STACK, 16.0).color(p.icon),
-        Some(t) if t.is_draft => icon(&ic::EDIT, 16.0).color(p.icon),
-        Some(t) => s.tab_avatar(p, &t.uid),
-    };
-    let title = match &tab {
-        None => t!("home.title").to_owned(),
-        Some(t) => t.title.clone(),
+    let (lead, title) = if s.knowledge_tab_selected() == Some(true) {
+        (icon(&ic::BRANCH, 16.0).color(p.icon), t!("knowledge.title").to_owned())
+    } else {
+        match &tab {
+            None => (icon(&SESSIONS_STACK, 16.0).color(p.icon), t!("home.title").to_owned()),
+            Some(t) if t.is_draft => (icon(&ic::EDIT, 16.0).color(p.icon), t.title.clone()),
+            Some(t) => (s.tab_avatar(p, &t.uid), t.title.clone()),
+        }
     };
     let busy = tab.as_ref().is_some_and(|t| !t.is_draft && t.status == Some(NarrowTabStatus::Busy));
     let open = s.narrow_state().tabs.is_open();
@@ -138,6 +138,20 @@ pub fn drawer<H: NarrowHost + 'static>(s: &H, p: &Pal) -> El {
     if home {
         home_row = home_row.fill(p.layer2);
     }
+    let knowledge = s.knowledge_tab_selected().map(|selected| {
+        button(
+            "narrow-tabs-knowledge", selected.then_some(p.pressed), &ic::BRANCH, 16.0,
+            t!("knowledge.title"), if selected { p.text } else { p.faint },
+            if selected { p.icon } else { p.icon_faint },
+        )
+        .w_full()
+        .focus_inset(p)
+        .hover(p.layer2)
+        .on_press_tx(|s: &mut H, tx: &mut Tx| {
+            s.open_knowledge(tx);
+            crate::tabs_drawer(s, TabsEvent::Close, tx);
+        })
+    });
     let settings = button("narrow-tabs-settings", None, &ic::SETTINGS_GEAR, 14.0, t!("sidebar.settings"), p.faint, p.icon_faint)
         .grow(1.0)
         .shrink()
@@ -153,6 +167,7 @@ pub fn drawer<H: NarrowHost + 'static>(s: &H, p: &Pal) -> El {
     col()
         .key("narrow-tabs-drawer")
         .w_full()
+        .shrink()
         .mt(8.0)
         .gap(8.0)
         .min_h(0.0)
@@ -167,6 +182,7 @@ pub fn drawer<H: NarrowHost + 'static>(s: &H, p: &Pal) -> El {
                 .pt(8.0)
                 .child(el().key("rule").pin(Some(0.0), Some(0.0), Some(0.0), None).h(hairline).fill(p.border_muted))
                 .child(home_row)
+                .children(knowledge)
                 .child(row().key("narrow-tabs-utility").w_full().gap(4.0).center_y().child(settings).child(help)),
         )
 }

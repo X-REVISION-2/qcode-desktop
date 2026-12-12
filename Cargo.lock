@@ -3188,6 +3188,7 @@ dependencies = [
  "opencode-feature-inbox",
  "opencode-feature-mcp",
  "opencode-feature-mentions",
+ "opencode-feature-model-playground",
  "opencode-feature-narrow",
  "opencode-feature-notifications",
  "opencode-feature-office",
@@ -3441,6 +3442,20 @@ dependencies = [
  "rune",
  "rune-theme-opencode",
  "serde_json",
+]
+
+[[package]]
+name = "opencode-feature-model-playground"
+version = "0.0.1"
+dependencies = [
+ "base64 0.22.1",
+ "net-trust",
+ "opencode-ui",
+ "rune",
+ "rune-kit",
+ "serde_json",
+ "ureq",
+ "ureq-web",
 ]
 
 [[package]]

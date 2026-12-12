@@ -189,7 +189,14 @@ fn item<'a>(
         (false, true) => item.avatar(el().size(16.0, 16.0)),
         (false, false) => item.avatar(crate::icons::tab_badge(s, p, face.project, &project_or_dir(face.project, face.dir), shortcut, show_hints)),
     };
-    if let Some(field) = crate::session_menu_view::field(s, p, &target, UI_MED) {
+    let field = crate::session_menu_view::field(s, p, &target, UI_MED);
+    let attach_handle = (!draft && field.is_none() && crate::surfaces::knowledge::can_attach_session(s, &t.server))
+        .then(|| {
+            let rtl = opencode_i18n::direction() == opencode_i18n::Direction::Rtl;
+            crate::surfaces::knowledge::drag_handle(p, t.server.clone(), t.id.clone())
+                .pin((!rtl).then_some(4.0), Some(4.0), rtl.then_some(4.0), None)
+        });
+    if let Some(field) = field {
         item = item.editor(field);
     }
     let switching = s.switching_layout();
@@ -210,7 +217,7 @@ fn item<'a>(
             (true, None) => slot.matched(format!("{ACTIVE}-{id}")),
             (false, _) => slot,
         };
-        crate::session_menu::on(slot, target)
+        crate::session_menu::on(slot.children(attach_handle), target)
     })
 }
 

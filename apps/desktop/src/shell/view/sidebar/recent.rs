@@ -493,9 +493,11 @@ fn session_row(
         show_hints: crate::tab_hints::shown(s),
     };
     let (server, menu_id) = (here.clone(), id.to_owned());
-    super::rows::recent_tab_row(s, p, row_data, move |s: &mut App, press: rune::PointerPress, tx: &mut Tx| {
+    let editing = row_data.editor.is_some();
+    let row = super::rows::recent_tab_row(s, p, row_data, move |s: &mut App, press: rune::PointerPress, tx: &mut Tx| {
         open_menu(s, &server, &menu_id, None, consolidated, press, tx)
-    })
+    });
+    if editing { row } else { crate::surfaces::knowledge::session_drag_source(row, here.clone(), id.to_owned()) }
 }
 
 /// Reorderable pinned rows in `Organize::Recent` (`TabStrip` handles drag reorder).
@@ -521,8 +523,15 @@ fn pinned_strip(s: &App, p: &Pal, strip_key: &str, sessions: &[&SessionInfo], pi
             item = item.editor(field);
         }
         let (id, server, count) = (info.id.clone(), here.clone(), sessions.len());
+        let can_attach = crate::surfaces::knowledge::can_attach_session(s, &server);
+        let (drag_server, drag_id) = (server.clone(), id.clone());
         item.decorate(move |slot, _| {
             let slot = if muted { super::pins::marked_slot(slot, super::pins::muted_mark(p), raw_mark) } else { slot };
+            let slot = if can_attach {
+                let rtl = opencode_i18n::direction() == opencode_i18n::Direction::Rtl;
+                slot.child(crate::surfaces::knowledge::drag_handle(p, drag_server, drag_id)
+                    .pin(rtl.then_some(4.0), Some(4.0), (!rtl).then_some(4.0), None))
+            } else { slot };
             slot.non_closable_tab::<App>().on_secondary_press(move |s: &mut App, press: rune::PointerPress, tx: &mut Tx| {
                 open_menu(s, &server, &id, Some((index, count)), false, press, tx)
             })
@@ -622,6 +631,7 @@ fn open_menu(
         menu = menu.submenu(sub_id, title, sub);
     }
     menu = menu
+        .item(Item::new("knowledge-attach", "Attach to new session"))
         .item(Item::new("export", format!("{}\u{2026}", t!("common.export"))).enabled(!s.exporting(server, id)))
         .separator()
         .item(Item::new("archive", t!("common.archive")))
@@ -640,6 +650,7 @@ fn open_menu(
         }
         let visible = || pinned_keys(s);
         match picked {
+            "knowledge-attach" => crate::surfaces::knowledge::attach_session(s, &srv, &sid, true, tx),
             "pin" => s.project_state.recent.pin(pin),
             "unpin" => s.project_state.recent.unpin(&pin),
             dir @ ("up" | "down") => {

@@ -213,6 +213,10 @@ struct Heard {
 }
 
 impl Quotes {
+    pub fn selected_text(&self) -> Option<(&str, &str)> {
+        self.selection.as_ref().map(|selection| (selection.session.as_str(), selection.text.as_str()))
+    }
+
     /// Connects the window waker to the comment editor's `@` file search.
     pub fn set_waker(&mut self, waker: Waker) {
         self.mention_fetch.set_waker(waker);

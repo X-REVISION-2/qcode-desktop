@@ -217,7 +217,9 @@ fn vertical_session(s: &App, p: &Pal, r: &PinRef, nav_order: &[String], show_hin
         _ => None,
     };
     let ink = if d.active || d.status.is_some() { p.text } else { p.muted };
-    let title_el = match crate::session_menu_view::field(s, p, &target, UI_MED) {
+    let field = crate::session_menu_view::field(s, p, &target, UI_MED);
+    let editing = field.is_some();
+    let title_el = match field {
         Some(field) => field,
         None => text(d.title.clone()).font(UI).color(ink).grow(1.0).shrink().min_w(0.0).truncate_fade().dir(rune::Direction::Auto),
     };
@@ -253,7 +255,7 @@ fn vertical_session(s: &App, p: &Pal, r: &PinRef, nav_order: &[String], show_hin
         // Matches `TabNavItem` (`pinned-area.tsx:545-565`, `tab-nav.css:1-8`): 20×20 slot 4 pt from end.
         item = item.child(el().key("status").size(20.0, 20.0).center().child(m));
     }
-    item
+    if editing { item } else { crate::surfaces::knowledge::session_drag_source(item, r.server.clone(), r.session_id.clone()) }
 }
 
 fn horizontal_session(s: &App, p: &Pal, r: &PinRef, nav_order: &[String], show_hints: bool) -> El {
@@ -298,7 +300,7 @@ fn horizontal_session(s: &App, p: &Pal, r: &PinRef, nav_order: &[String], show_h
     if d.muted {
         slot = slot.description(super::pins::muted_description(d.status));
     }
-    slot
+    crate::surfaces::knowledge::session_drag_source(slot, r.server.clone(), r.session_id.clone())
 }
 
 /// A fold header's chevron and its turn (`transition-[transform,opacity]`: 150 ms, Tailwind's

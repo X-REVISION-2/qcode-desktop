@@ -80,6 +80,9 @@ fn single(s: &mut App, uid: &str, at: PopupAnchor, tx: &mut Tx) {
     if !t.is_draft() && matches!(rest.last(), Some(Line::Item(i)) if i.id == "delete") {
         rest.insert(rest.len() - 2, Line::Extra(Item::new("archive", t!("common.archive"))));
     }
+    if !t.is_draft() {
+        lines.push(Line::Extra(Item::new("knowledge-attach", "Attach to new session")));
+    }
     if !rest.is_empty() {
         lines.push(Line::Sep);
         lines.extend(rest);
@@ -93,6 +96,7 @@ fn single(s: &mut App, uid: &str, at: PopupAnchor, tx: &mut Tx) {
         s.kernel.slots.get_mut(&session_menu::MENUS).on = None;
         tx.instant();
         match picked {
+            Some("knowledge-attach") => crate::surfaces::knowledge::attach_session(s, &t.server, &t.id, true, tx),
             Some(id) if id.starts_with("sec:") => run(s, &uids, id, again, tx),
             Some(id) => session_menu::run(s, &target, id, tx),
             None => {}

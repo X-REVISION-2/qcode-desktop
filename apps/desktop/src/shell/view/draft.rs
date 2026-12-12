@@ -1,5 +1,7 @@
 use super::*;
 
+pub(super) const COMPOSER_WIDTH: f32 = 880.0;
+
 /// The new-session page, as Desktop's `new-session/view.tsx`: the wordmark about a quarter of
 /// the way down, the composer 32 below it with where the session will start under that, and the
 /// wordmark's Easter egg (`egg`) about them while it's out.
@@ -17,7 +19,7 @@ pub(crate) fn draft_page(s: &App, p: &Pal, width: f32) -> El {
     // before the first layout, flex shares put it near there.
     let above_h = rune::memo::layout_with("draft", |r| r[3]).map(|h| (0.25375 * h - 48.0).max(0.0));
     let egg = s.kernel.slots.untracked(&crate::egg::EGG).live.is_some();
-    let composer = crate::egg::view::composer_part(s, composer(s, p).max_w(880.0));
+    let composer = crate::egg::view::composer_part(s, composer(s, p));
     let composer = if egg { composer.paint_order(1) } else { composer };
     let tray = crate::egg::view::composer_part(s, super::draft_location::location(s, p, width));
     let wrap = col().key("draft-composer").w_full().mt(32.0).gap(4.0).child(composer).child(tray).children(crate::egg::view::front(s));
@@ -25,7 +27,7 @@ pub(crate) fn draft_page(s: &App, p: &Pal, width: f32) -> El {
     let content = col()
         .key("draft-content")
         .w_full()
-        .max_w(880.0)
+        .max_w(COMPOSER_WIDTH)
         .child(crate::egg::view::wordmark(s, p, width, above_h.map(|a| 48.0 + a), p.dark))
         .child(row().w_full().justify_center().mt(8.0).child(text("Built on OpenCode").font(rune::TextStyle::new(11.0, 400.0)).color(p.muted)))
         .child(crate::egg::view::composer_wrap(s, wrap))

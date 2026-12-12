@@ -17,6 +17,7 @@ members = [
     "features/inbox",
     "features/mcp",
     "features/mentions",
+    "features/model-playground",
     "features/narrow",
     "features/notifications",
     "features/office",
