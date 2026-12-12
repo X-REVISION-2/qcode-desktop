@@ -37,7 +37,7 @@ pub(super) fn composer_dock(s: &App, p: &Pal) -> El {
             crate::plugin_host::ui::tooltip::slot_version_any(s, &["pill:"]),
             crate::plugin_host::services::composer_state::ghost_version(s),
         ),
-        (session_ver, is_child),
+        (session_ver, is_child, crate::surfaces::knowledge::over_drop(s), crate::surfaces::knowledge::attachment_pending(s)),
         rune::Tracked::untracked(&s.composer),
     );
     rune::region_with("composer-dock", inputs, || {
@@ -89,10 +89,23 @@ pub(super) fn composer_dock(s: &App, p: &Pal) -> El {
 /// takes every other drop (`dropzone`).
 pub(super) fn composer(s: &App, p: &Pal) -> El {
     use crate::stories::editor;
-    editor::surface(s, editor::COMPOSER, session_view::composer::composer(s, p))
+    let composer = editor::surface(s, editor::COMPOSER, session_view::composer::composer(s, p))
         .on_drop_files(crate::dropzone::drop)
         .accepts_files(session_view::images::drag::is_own)
-        .on_drop_hover(crate::dropzone::hover)
+        .on_drop_hover(crate::dropzone::hover);
+    let hint = crate::surfaces::knowledge::over_drop(s).then(|| {
+        row().key("knowledge-drop-hint").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .center().radius(8.0).border(2.0, p.accent).fill(p.bg_base.alpha(0.96))
+            .a11y_hidden().inert()
+            .child(text("Drop to attach session Markdown").font(UI).color(p.text))
+    });
+    let pending = crate::surfaces::knowledge::attachment_pending(s).then(|| {
+        text("Preparing Markdown attachment…").font(UI_SMALL).color(p.muted).px(8.0).py(4.0)
+    });
+    crate::surfaces::knowledge::session_drop_target(
+        col().key("knowledge-drop-zone").w_full().max_w(s.composer_max_width()).items_center()
+            .children(pending).child(composer).children(hint),
+    )
 }
 
 /// The composer, keyed `{scope}-composer` when `scope` isn't empty (copies on one stage).
@@ -266,8 +279,15 @@ impl ComposerHost for App {
     fn composer_component(&self, name: &str, node: El) -> El {
         crate::stories::editor::part(self, name, node)
     }
+    fn composer_max_width(&self) -> f32 {
+        if matches!(*self.route, Route::Draft(_)) {
+            super::draft::COMPOSER_WIDTH
+        } else {
+            session_view::style::dock_w()
+        }
+    }
     fn composer_aura(&self, _p: &Pal) -> Option<El> {
-        let slot = crate::stories::editor::prompt_aura(self, self.composer_edit().focused);
+        let slot = crate::stories::editor::prompt_aura(self);
         crate::shell::chrome::aura::set_shown(slot.is_some());
         slot
     }

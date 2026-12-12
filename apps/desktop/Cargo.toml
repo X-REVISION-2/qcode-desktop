@@ -52,6 +52,7 @@ opencode-feature-history = { path = "../../features/history" }
 opencode-feature-inbox = { path = "../../features/inbox" }
 opencode-feature-mcp = { path = "../../features/mcp" }
 opencode-feature-mentions = { path = "../../features/mentions" }
+opencode-feature-model-playground = { path = "../../features/model-playground" }
 opencode-feature-narrow = { path = "../../features/narrow" }
 opencode-feature-office = { path = "../../features/office", optional = true }
 opencode-feature-panels = { path = "../../features/panels" }

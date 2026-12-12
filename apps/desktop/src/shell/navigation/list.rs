@@ -231,6 +231,10 @@ pub fn view(s: &App, p: &Pal) -> El {
                     s.toggle_home(tx);
                 }),
         )
+        .children((!cfg!(target_arch = "wasm32")).then(|| {
+            action_btn(p, "nav-knowledge", &ic::BRANCH, t!("knowledge.title"), crate::surfaces::knowledge::active(s))
+                .on_press_tx(crate::surfaces::knowledge::open)
+        }))
         .child(
             action_btn(p, "nav-automations", &crate::automations::CLOCK, t!("automations.title"), auto_active)
                 .on_press_tx(|s: &mut App, tx: &mut Tx| crate::automations::toggle(s, tx)),

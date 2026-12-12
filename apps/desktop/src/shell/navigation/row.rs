@@ -210,6 +210,7 @@ fn render_session_row(
     let info = &sr.session;
     let title = crate::tabs::tab_title(&info.title);
     let indent = (sr.depth.min(3) as f32) * 14.0;
+    let (drag_server, drag_id) = (info.server.clone(), info.id.clone());
     let (srv_open, id_open) = (info.server.clone(), info.id.clone());
     let (srv_hover, id_hover) = (info.server.clone(), info.id.clone());
     let (srv_menu, id_menu, archived, pinned) = (info.server.clone(), info.id.clone(), sr.archived, sr.pinned);
@@ -271,7 +272,7 @@ fn render_session_row(
     let h = if detailed { 44.0 } else { 28.0 };
     let target_mark = Target::on(&info.server, &info.id, Spot::Row);
     let marked = s.kernel.slots.get(&crate::session_menu::MENUS).on.as_ref() == Some(&target_mark);
-    row()
+    let row = row()
         .key(format!("nav-row-{}", sr.uid()))
         .role("button")
         .label(title)
@@ -304,7 +305,8 @@ fn render_session_row(
             open_session_menu(s, &srv_menu, &id_menu, &uid_menu, act_menu, pinned, archived, press, tx);
         })
         .child(body)
-        .children(inline)
+        .children(inline);
+    crate::surfaces::knowledge::session_drag_source(row, drag_server, drag_id)
 }
 
 fn inline_actions(p: &Pal, sr: &SessionRow, actions: &[RowAction]) -> Option<El> {
@@ -411,6 +413,7 @@ fn open_session_menu(
         menu = menu.submenu(sid, title, sub);
     }
     menu = menu
+        .item(Item::new("knowledge-attach", "Attach to new session"))
         .item(Item::new("export", format!("{}\u{2026}", t!("common.export"))).enabled(!s.exporting(server, id)))
         .separator()
         .items((!archived).then(|| Item::new("hide-until-reply", t!("navigation.rowAction.hideUntilReply"))))
@@ -427,6 +430,7 @@ fn open_session_menu(
             return;
         }
         match picked {
+            "knowledge-attach" => crate::surfaces::knowledge::attach_session(s, &srv, &sid, true, tx),
             "rename" => s.open_rename_dialog(&target),
             "pin" => {
                 let r = PinRef::new(srv.clone(), sid.clone());

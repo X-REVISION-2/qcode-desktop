@@ -143,7 +143,9 @@ pub fn app(s: &App, cx: &mut Cx<App>) -> El {
     crate::icons::prepare(s, cx);
     crate::diagram::prepare(s);
     crate::files::link_tip::prepare(s);
+    let models = crate::model_playground::shows_models(s);
     let mut inner = match *s.fixture_run.stage {
+        _ if models => crate::model_playground::models_view(s, p, cx),
         Some(st) => {
             cx.reduced_motion(*s.appearance_state.reduced_motion);
             crate::stories::page(s, p, st)
@@ -151,7 +153,9 @@ pub fn app(s: &App, cx: &mut Cx<App>) -> El {
         None if s.window.is_settings() => settings_window::shell(s, cx),
         None => shell(s, cx),
     };
-    inner = inner.children(s.kernel.overlay_dispatcher.render_all(s, cx));
+    if !models {
+        inner = inner.children(s.kernel.overlay_dispatcher.render_all(s, cx));
+    }
     #[cfg(not(target_arch = "wasm32"))]
     let opening = opening::layer(s, &p, cx);
     let root = el().key("zoom");
@@ -230,7 +234,8 @@ pub fn app(s: &App, cx: &mut Cx<App>) -> El {
         .child(crate::knobs::layer(s));
     #[cfg(not(target_arch = "wasm32"))]
     let root = root.children(opening);
-    crate::stories::editor::stage(s, p, root, cx.window_size().0)
+    let root = crate::stories::editor::stage(s, p, root, cx.window_size().0);
+    crate::model_playground::story_view(s, p, root)
 }
 
 fn shell(s: &App, cx: &mut Cx<App>) -> El {
@@ -323,6 +328,7 @@ fn shell(s: &App, cx: &mut Cx<App>) -> El {
         .child(if s.settings_open() { crate::settings::page(s, p, settings_sz) } else { match &*s.route {
             Route::Home => home(s, p, [panel_sz.0, panel_sz.1], cx.layout_size("zoom").unwrap_or([0.0, 0.0])),
             Route::Automations => crate::automations::view::page(s, p, [panel_sz.0, panel_sz.1]),
+            Route::Knowledge { .. } => crate::surfaces::knowledge::view::page(s, p),
             Route::Session { id, .. } => session_page(s, p, id),
             Route::Draft(_) => draft_page(s, p, panel_sz.0),
         } })

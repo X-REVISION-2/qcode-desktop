@@ -237,8 +237,9 @@ fn named_prompt<S: ComposerHost>(s: &S, prompt: El) -> El {
 pub trait ComposerHost: TimelineHost {
     /// Customize a composer component before layout.
     fn composer_component(&self, _name: &str, node: El) -> El { node }
-    /// The aura around the prompt box while it's selected, drawn over the box's edge.
+    /// Optional over-edge decoration for authoring previews.
     fn composer_aura(&self, _p: &Pal) -> Option<El> { None }
+    fn composer_max_width(&self) -> f32 { crate::style::dock_w() }
     fn composer_prompt_style(&self, font: TextStyle, color: Color) -> (TextStyle, Color) { (font, color) }
     fn composer_edit(&self) -> &TextEdit;
     fn composer_edit_mut(&mut self) -> &mut TextEdit;
@@ -571,7 +572,7 @@ pub fn composer_in<S: ComposerHost>(s: &S, p: &Pal, scope: &str) -> El {
         // and the prompt inside names it as F6 lands.
         .role("form")
         .w_full()
-        .max_w(crate::style::dock_w())
+        .max_w(s.composer_max_width())
         .min_h(if docked && s.composer_shell_mode() { 44.0 } else { 88.0 })
         // `rounded-xl` (`editor.tsx:254`): the app's `--radius-xl` is 0.625rem (`theme.css:50`).
         .corners([RADIUS; 4])
@@ -587,6 +588,11 @@ pub fn composer_in<S: ComposerHost>(s: &S, p: &Pal, scope: &str) -> El {
     } else {
         let underlay = if s.composer_border_underlay() { box_el.box_shadow(Pal::ring_out(p.bg_base)) } else { box_el };
         let shell = underlay.fill(composer_fill(p)).elevate(p.raised);
+        let shell = if face.is_none() && s.composer_edit().focused {
+            shell.border(opencode_ui::focus::WIDTH, opencode_ui::focus::color(p))
+        } else {
+            shell
+        };
         if aura.is_some() { shell } else { shell.clip_soft(0.0) }
     };
     let held = s.composer_held_height();

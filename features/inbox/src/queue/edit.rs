@@ -7,7 +7,7 @@
 //! back, with what was typed into the edit after it.
 
 use opencode_kit::client::rewrite::{edited_admission, is_composer_file, queued_text};
-use opencode_kit::client::{Prompt, message_id};
+use opencode_kit::client::{PathAttachment, Prompt, message_id};
 use opencode_kit::model::{self, Delivery};
 use rune::{Key, KeyEvent, Tx};
 use opencode_ui::prompt_history::Entry;
@@ -47,7 +47,8 @@ pub fn edit_queued(host: &mut dyn QueueHost, session: &str, id: &str) -> bool {
         Some(payload) => {
             let text = queued_text(&payload);
             let files = payload["files"].as_array().into_iter().flatten().filter(|f| is_composer_file(f)).filter_map(model::parse_attachment).collect();
-            let paths = opencode_kit::mention::path_attachments(&payload["metadata"]).unwrap_or_default();
+            let mut paths = opencode_kit::mention::path_attachments(&payload["metadata"]).unwrap_or_default();
+            paths.extend(payload["files"].as_array().into_iter().flatten().filter_map(PathAttachment::from_knowledge_file));
             Draft { caret: text.len(), entry: Entry { text, pills: Vec::new() }, files, paths, shell: false }
         }
         None => {

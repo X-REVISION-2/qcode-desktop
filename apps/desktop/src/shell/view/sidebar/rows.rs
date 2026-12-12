@@ -73,6 +73,7 @@ pub(super) fn session_row(s: &App, p: &Pal, key: String, r: SessionRow) -> El {
     if r.active {
         row = row.fill(p.pressed);
     }
+    let row = crate::surfaces::knowledge::session_drag_source(row, r.server.clone(), id);
     crate::session_menu::on_dialog(row, target)
 }
 

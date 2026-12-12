@@ -569,13 +569,8 @@ fn model_items(pk: &Pickers) -> Vec<Item> {
         let recent: Vec<&Model> = recent.iter().filter(|k| !favorites.contains(k)).filter_map(find).collect();
         let favorites: Vec<&Model> = favorites.iter().filter_map(find).collect();
         let lead = |m: &Model| favorites.iter().chain(&recent).any(|x| x.key == m.key);
-        // A provider may list one model under two ids (an alias and its version, as Claude's
-        // `opus` and `claude-opus-5-5`): the first listed stands for both, and none repeats a lead row.
-        let named = |m: &Model, other: &Model| m.provider == other.provider && m.name == other.name;
-        let mut rest: Vec<&Model> = Vec::new();
-        for m in pk.models.iter().filter(|m| m.speed.is_none() && pk.visible(m) && !lead(m)) {
-            if !rest.iter().chain(&favorites).chain(&recent).any(|x| named(m, x)) { rest.push(m); }
-        }
+        // Distinct model IDs remain selectable even when their display names match.
+        let mut rest: Vec<&Model> = pk.models.iter().filter(|m| m.speed.is_none() && pk.visible(m) && !lead(m)).collect();
         rest.sort_by(|a, b| provider_rank(a).cmp(&provider_rank(b)).then_with(|| newest_first(&a.name, &b.name)));
         (favorites, recent, group_by_provider(rest))
     };

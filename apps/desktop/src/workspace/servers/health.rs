@@ -364,7 +364,11 @@ fn probe(s: &App, key: &ServerKey, attempt: Attempt) -> Option<ProbeResult> {
     let key = key.clone();
     crate::plugin_host::tasks::run(move || {
         let current = if discover_sidecar {
-            opencode_kit::local_service::discover_local_server(&server)
+            #[cfg(not(target_arch = "wasm32"))]
+            let current = super::sidecar::discover(&server, None).0;
+            #[cfg(target_arch = "wasm32")]
+            let current = server.clone();
+            current
         } else {
             server.clone()
         };

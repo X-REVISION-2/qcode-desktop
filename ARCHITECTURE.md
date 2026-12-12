@@ -29,6 +29,7 @@ Decoupled Rust feature crates in a flat, parallel layer with zero cross-feature 
 | `features/inbox` | `opencode-feature-inbox` | Session prompt queue strip, drag/edit/rewrite state machines, durable prompt outbox, and delivery receipt checks |
 | `features/mcp` | `opencode-feature-mcp` | MCP server toggle state machine, MCPs dialog, and browser OAuth sign-in dialog |
 | `features/mentions` | `opencode-feature-mentions` | Composer `@` mentions popover, search state machine, badges, session chips, and wire encoding |
+| `features/model-playground` | `opencode-feature-model-playground` | Models tab of the Cmd+Shift+D developer Playground for text, image, and decision models, with a JSON editor and builder, the qcode provider catalog, and custom endpoints |
 | `features/narrow` | `opencode-feature-narrow` | Narrow-window (`< 768` px) layout mode, view switcher, tabs/More drawers, and draggable sheets |
 | `features/notifications` | `opencode-feature-notifications` | System notifications, actionable permission/question toasts, coordinator, and activation helpers |
 | `features/office` | `opencode-feature-office` | Word, Excel, and PowerPoint previews: lazy `opencode-office-engine` sidecar installer/manager, WGPU bitmap compositor, and spreadsheet grid (optional `office` feature; Windows Job Object unsafe allowlisted) |

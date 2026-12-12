@@ -265,12 +265,39 @@ pub fn register_shell_commands(b: &mut KernelBuilder<App>) {
             .slash("new")
             .section("session"),
     );
+    b.add_command(
+        CommandEntry::<App>::from_key("session.import", opencode_i18n::key!("command.session.import"), order::IMPORT, |s, tx| {
+            let directory = s.composer_directory();
+            if !directory.is_empty() { s.import_session(&directory, tx); }
+        })
+        .slash("import")
+        .section("session"),
+    );
     // `titlebar.tsx:428-434`: hidden from the palette; its key and Settings keep it.
     b.add_command(
         CommandEntry::<App>::from_key("home", opencode_i18n::key!("home.title"), order::HOME, |s, tx| s.go_home(tx))
             .bind_id(Bind::Home.id())
             .hidden(),
     );
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        b.add_command(
+            CommandEntry::<App>::from_key(
+                "knowledge.open",
+                opencode_i18n::key!("knowledge.open"),
+                order::KNOWLEDGE,
+                crate::surfaces::knowledge::open,
+            )
+            .slash("knowledge")
+            .section("view"),
+        );
+        b.add_command(CommandEntry::<App>::from_key(
+            "knowledge.save",
+            opencode_i18n::key!("knowledge.saveSelection"),
+            order::KNOWLEDGE_SAVE,
+            crate::surfaces::knowledge::save_selection,
+        ));
+    }
     // `titlebar.tsx:148-160`.
     b.add_command(
         CommandEntry::<App>::from_key("back", opencode_i18n::key!("common.goBack"), order::BACK, |s, tx| {

@@ -12,7 +12,7 @@ use opencode_kit::servers::{Route, ServerKey};
 use opencode_kit::wire_error::WireError;
 use rune::machine::{Attempt, Effects, Seq};
 use rune::{FileDialogOptions, Tx};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::host::ProjectsHost;
 use crate::jobs::ProjectsJob;
@@ -45,6 +45,7 @@ pub struct Import {
 pub enum Event {
     /// `import.requested`.
     Requested(Target),
+    RequestedFile { target: Target, file: PathBuf },
     /// `picker.closed`: the file picked, `None` when the picker was cancelled.
     Picked { attempt: Attempt, file: Option<PathBuf> },
     /// `picker.failed`.
@@ -81,6 +82,10 @@ impl Import {
     pub fn step(&mut self, event: Event) -> Effects<Effect> {
         match (&self.state, event) {
             // A second Import session while the picker is open or a transcript uploads would run two.
+            (State::Idle, Event::RequestedFile { target, file }) => {
+                let attempt = self.seq.next();
+                Effects::one(Effect::Upload { attempt, target, file })
+            }
             (State::Idle, Event::Requested(target)) => {
                 let attempt = self.seq.next();
                 self.state = State::Picking { attempt, target };
@@ -130,6 +135,12 @@ pub fn import_session(host: &mut dyn ProjectsHost, directory: &str, tx: &mut Tx)
     step_host(host, Event::Requested(target), tx);
 }
 
+/// Import a discovered file into the selected project.
+pub fn import_file(host: &mut dyn ProjectsHost, directory: &str, file: PathBuf, tx: &mut Tx) {
+    let target = Target { server: host.active_server(), directory: directory.to_owned(), origin: host.current_route() };
+    step_host(host, Event::RequestedFile { target, file }, tx);
+}
+
 /// Steps the import machine on `host` and runs all emitted effects.
 pub fn step_host(host: &mut dyn ProjectsHost, event: Event, tx: &mut Tx) {
     let effects = host.project_state_mut().import.step(event);
@@ -137,7 +148,7 @@ pub fn step_host(host: &mut dyn ProjectsHost, event: Event, tx: &mut Tx) {
         match effect {
             Effect::Pick { attempt } => {
                 let options = FileDialogOptions { title: t!("command.session.import").into(), ..Default::default() }
-                    .filter("JSON", &["json"]);
+                    .filter("Conversations", &["json", "jsonl", "md", "markdown"]);
                 host.open_file_dialog(
                     options,
                     tx,
@@ -195,11 +206,10 @@ fn remember_session(host: &mut dyn ProjectsHost, session: SessionInfo) {
 fn upload_session(host: &mut dyn ProjectsHost, attempt: Attempt, target: Target, path: &Path, tx: &mut Tx) {
     let parsed = std::fs::read_to_string(path)
         .map_err(|e| e.to_string())
-        .and_then(|text| serde_json::from_str::<Value>(&text).map_err(|e| e.to_string()));
+        .and_then(|text| crate::migration::parse(&text, path, &target.directory, host.now_ms() as u64));
     let checked = match parsed {
-        Ok(Value::Object(map)) if host.can_write() => Ok(map),
-        Ok(Value::Object(_)) => Err(t!("rune.jobs.readOnly").to_owned()),
-        Ok(_) => Err(t!("rune.home.import.notExport").to_owned()),
+        Ok(map) if host.can_write() => Ok(map),
+        Ok(_) => Err(t!("rune.jobs.readOnly").to_owned()),
         Err(e) => Err(e),
     };
     let mut payload = match checked {

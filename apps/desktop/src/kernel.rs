@@ -96,6 +96,7 @@ pub fn build() -> Kernel<App> {
     b.add_escape_bands(crate::overlays::escape_band::ALL);
     register_core_systems(&mut b);
     b.with_feature(&crate::surfaces::automations::AutomationsFeature);
+    b.with_feature(&crate::surfaces::knowledge::KnowledgeFeature);
     b.with_feature(&crate::surfaces::egg::EggFeature);
     #[cfg(feature = "office")]
     b.with_feature(&crate::surfaces::office::OfficeFeature);
@@ -141,6 +142,7 @@ pub fn build() -> Kernel<App> {
     b.with_feature(&crate::tabs::snooze::SnoozeFeature);
     b.with_feature(&crate::tabs::strip_motion::StripMotionFeature);
     b.with_feature(&crate::shell::navigation::NewNavigationFeature);
+    b.with_feature(&crate::surfaces::model_playground::ModelPlaygroundFeature);
     b.with_feature(&crate::plugin_host::PluginHostFeature);
     b.register_overlay(
         OverlayRegistration::<App>::new("overlay.pickers")

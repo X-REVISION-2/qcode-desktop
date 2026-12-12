@@ -237,8 +237,8 @@ fn view(include_playground: bool) -> Vec<MenuItem<App>> {
         MenuItem::separator().menu("View"),
         fixed(MenuItem::new(t!("desktop.menu.toggleFullScreen"), |s: &mut App, tx: &mut Tx| run(s, Act::FullScreen, tx)).id("View/ToggleFullScreen").menu("View"), "ctrl+mod+f").keys_first(),
     ];
-    if include_playground && cfg!(feature = "stories") && std::env::var_os("RUNE_PLAYGROUND").is_none_or(|value| value != "0") {
-        items.push(fixed(MenuItem::new("Playground", |_: &mut App, tx: &mut Tx| tx.toggle_playground()).id("rune.playground").menu("View"), "mod+shift+d"));
+    if include_playground && std::env::var_os("RUNE_PLAYGROUND").is_none_or(|value| value != "0") {
+        items.push(keyed(MenuItem::new("Playground", crate::model_playground::toggle).id("rune.playground").menu("View"), Bind::Playground));
     }
     items
 }

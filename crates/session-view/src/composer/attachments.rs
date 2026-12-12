@@ -181,16 +181,17 @@ pub fn chips<S: ComposerHost>(s: &S, p: &Pal) -> Option<El> {
         let remove = remove_button(p, &f.name, w, move |s: &mut S| s.composer_remove_attachment(&gone));
         r = r.child(el().key(format!("chip-{id}")).self_start().hover_group_focus().hover_motion(crate::style::INSTANT, crate::style::INSTANT).child(body).child(remove));
     }
-    for f in paths {
+    for (i, f) in paths.iter().enumerate() {
         let gone = f.path.clone();
         let remove = remove_button(p, &f.name, 160.0, move |s: &mut S| s.composer_remove_path_attachment(&gone));
         r = r.child(
             el()
-                .key(format!("path-{}", f.path))
+                .key(if f.is_knowledge_snapshot() { format!("knowledge-attachment-{i}") } else { format!("path-{}", f.path) })
                 .hover_group_focus()
                 .hover_motion(crate::style::INSTANT, crate::style::INSTANT)
                 // Official wraps composer file cards in `<Tooltip value={file.path} placement="top">` (`editor.tsx:848`).
-                .child(card(p, &f.name, type_label(&f.name)).help(f.path.clone()).help_above())
+                .child(card(p, &f.name, type_label(&f.name))
+                    .help(if f.is_knowledge_snapshot() { f.name.clone() } else { f.path.clone() }).help_above())
                 .child(remove),
         );
     }

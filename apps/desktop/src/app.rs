@@ -672,6 +672,7 @@ impl App {
             match &*self.route {
                 Route::Session { id, .. } => self.session(id).map(|s| s.directory.clone()),
                 Route::Draft(_) => Some(self.draft_dir().to_owned()),
+                Route::Knowledge { directory, .. } => Some(directory.clone()),
                 Route::Home | Route::Automations => None,
             }
         };

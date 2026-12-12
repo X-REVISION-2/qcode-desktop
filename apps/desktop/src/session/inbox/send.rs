@@ -105,6 +105,10 @@ impl App {
             return self.submit_shell(alternate, tx);
         }
         if matches!(mode, SubmitMode::Default | SubmitMode::InPlace) && self.retry_restored() { return; }
+        if crate::surfaces::knowledge::attachment_pending(self) {
+            crate::status_toast::say(self, "Preparing Markdown attachment", "Send once the attachment appears in the draft.");
+            return;
+        }
         let wire = self.mention_wire();
         if wire.text.is_empty() && !self.composer_ext.attach.any() && !self.kernel.slots.get(&crate::quote::QUOTE).any() {
             return;
