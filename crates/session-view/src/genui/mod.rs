@@ -120,7 +120,10 @@ fn folded() -> Case {
 /// source byte ranges per match, as `markdown::find` gives them, with an outline's matches in the
 /// words it shows.
 pub fn find(body: &str, query: &str) -> Vec<Vec<Range<usize>>> {
-    let case = folded();
+    find_case(body, query, folded())
+}
+
+pub fn find_case(body: &str, query: &str, case: Case) -> Vec<Vec<Range<usize>>> {
     let Some(segs) = split(body, false) else { return markdown::find(body, query, case) };
     let mut out = Vec::new();
     for seg in segs {
@@ -128,7 +131,7 @@ pub fn find(body: &str, query: &str) -> Vec<Vec<Range<usize>>> {
             Seg::Md(r) => out.extend(markdown::find(&body[r.clone()], query, case).into_iter().map(|m| shift(m, r.start))),
             Seg::Ui { src_at, nodes, .. } => {
                 for (at, piece) in inline::pieces(body, src_at, &nodes) {
-                    out.extend(inline::find(piece, query).into_iter().map(|m| shift(m, at)));
+                    out.extend(markdown::find(piece, query, case).into_iter().map(|m| shift(m, at)));
                 }
             }
         }

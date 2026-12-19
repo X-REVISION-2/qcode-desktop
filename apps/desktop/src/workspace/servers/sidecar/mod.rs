@@ -110,6 +110,26 @@ pub fn current() -> Option<Server> {
     inner.published.as_ref().map(server_from_http)
 }
 
+/// Whether qcode's normal local registration still names the service this window uses.
+pub(crate) fn qcode_resume_available(server: &Server) -> bool {
+    let (reuse, isolated) = server_flags();
+    if !managed() || reuse || isolated {
+        return false;
+    }
+    let env = shell_env::cached_service_env(false);
+    if cli::qcode_command(&env, false).is_none() {
+        return false;
+    }
+    let Some(state) = service::state_dir_with(|key| lookup_env(&env, key)) else { return false };
+    let file = state.join("opencode").join("service-local.json");
+    let Some(registration) = opencode_kit::local_service::read_local_service_from(&[file]) else { return false };
+    let registered = server_from_http(&HttpBase { url: registration.base, password: registration.password });
+    current().is_some_and(|current| {
+        current.base == server.base && current.auth_header() == server.auth_header()
+            && registered.base == server.base && registered.auth_header() == server.auth_header()
+    })
+}
+
 /// Monotonic version bumped whenever Effect::Publish updates the active sidecar endpoint.
 pub fn published_version() -> u64 {
     let Some(m) = MANAGER.get() else { return 0 };
@@ -176,7 +196,7 @@ pub fn shutdown_on_quit(stop_service: bool) {
         return;
     }
     let env = shell_env::cached_service_env(isolated);
-    let Some(file) = registration_file(false, isolated, Some(&env)) else { return };
+    let Some(file) = registration_file(false, isolated, &env) else { return };
     if let Err(err) = service::stop(&file, service::PtyMode::Clear, service::DEFAULT_TIMING) {
         eprintln!("opencode-rune: failed to stop local background service on quit: {err}");
     }
@@ -332,8 +352,13 @@ fn spawn_verify(attempt: Attempt) {
 /// background-service.ts:44-50).
 fn probe_initial() -> Option<HttpBase> {
     let (reuse, isolated) = server_flags();
-    let file = registration_file(reuse, isolated, None)?;
-    let required = if reuse || isolated { None } else { cli::bundled_probe_version() };
+    let env = shell_env::service_env(isolated);
+    let file = registration_file(reuse, isolated, &env)?;
+    let required = if reuse || isolated || cli::qcode_command(&env, isolated).is_some() {
+        None
+    } else {
+        cli::bundled_probe_version()
+    };
     let endpoint = service::discover(&file, required.as_deref())?;
     let password = endpoint.password.filter(|p| !p.is_empty())?;
     let origin = service::normalize_origin(&endpoint.url)?;
@@ -348,10 +373,7 @@ fn server_flags() -> (bool, bool) {
     (reuse, isolated)
 }
 
-fn lookup_env(env: Option<&BTreeMap<String, String>>, key: &str) -> Option<std::ffi::OsString> {
-    let Some(map) = env else {
-        return std::env::var_os(key);
-    };
+fn lookup_env(map: &BTreeMap<String, String>, key: &str) -> Option<std::ffi::OsString> {
     map.get(key)
         .or_else(|| {
             if cfg!(windows) {
@@ -363,7 +385,7 @@ fn lookup_env(env: Option<&BTreeMap<String, String>>, key: &str) -> Option<std::
         .map(std::ffi::OsString::from)
 }
 
-fn registration_file(reuse: bool, isolated: bool, env: Option<&BTreeMap<String, String>>) -> Option<PathBuf> {
+fn registration_file(reuse: bool, isolated: bool, env: &BTreeMap<String, String>) -> Option<PathBuf> {
     let var = |k: &str| lookup_env(env, k);
     if reuse {
         if let Some(custom) = var("OPENCODE_DESKTOP_REUSE_SERVICE_FILE").filter(|v| !v.is_empty()) {
@@ -372,9 +394,28 @@ fn registration_file(reuse: bool, isolated: bool, env: Option<&BTreeMap<String, 
         return service::state_dir_with(var).map(|d| d.join("opencode").join("service.json"));
     }
     let state = if isolated { crate::dirs::data()? } else { service::state_dir_with(var)? };
-    let local = var("OPENCODE_DESKTOP_SERVER_CHANNEL").is_some_and(|v| v == "local");
+    let local = cli::qcode_command(env, isolated).is_some()
+        || var("OPENCODE_DESKTOP_SERVER_CHANNEL").is_some_and(|v| v == "local");
     let name = if local { "service-local.json" } else { "service.json" };
     Some(state.join("opencode").join(name))
+}
+
+fn registration() -> Option<opencode_kit::local_service::LocalService> {
+    let (reuse, isolated) = server_flags();
+    let env = shell_env::service_env(isolated);
+    let path = registration_file(reuse, isolated, &env)?;
+    opencode_kit::local_service::read_local_service_from(&[path])
+}
+
+/// The same registration used by the sidecar, for startup's early catalog reads.
+pub(crate) fn registered_server() -> Option<Server> {
+    let registration = registration()?;
+    Some(server_from_http(&HttpBase { url: registration.base, password: registration.password }))
+}
+
+/// Keeps startup and health checks on the same service channel as the sidecar manager.
+pub(crate) fn discover(default: &Server, registered_up: Option<bool>) -> (Server, Option<bool>) {
+    opencode_kit::local_service::discover_local_reach_from(default, registration(), registered_up)
 }
 
 /// BackgroundService.ensure (packages/desktop/src/main/service/background-service.ts:52-156).
@@ -383,7 +424,7 @@ fn ensure_service(mode: ConnectMode, disposed: &AtomicBool) -> Result<HttpBase, 
     let env = shell_env::service_env(isolated);
     let resolved = cli::resolve(&env, isolated)?;
     let file =
-        registration_file(reuse, isolated, Some(&env)).ok_or_else(|| "Could not resolve service registration path".to_owned())?;
+        registration_file(reuse, isolated, &env).ok_or_else(|| "Could not resolve service registration path".to_owned())?;
 
     let version = if reuse || !resolved.bundled {
         None

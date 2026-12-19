@@ -210,14 +210,16 @@ fn vertical_session(s: &App, p: &Pal, r: &PinRef, nav_order: &[String], show_hin
     let marked = s.kernel.slots.get(&crate::session_menu::MENUS).on.as_ref() == Some(&target);
     let avatar = crate::icons::tab_badge(s, p, d.project, &d.title, d.shortcut, show_hints);
     let mark = match d.status {
-        Some(TabItemStatus::Busy) => Some(session_view::style::tab_busy_glyph(crate::palette::kit(p), 14.0)),
+        Some(TabItemStatus::Busy) => Some(crate::view::tab_strip::busy_indicator(crate::palette::kit(p))),
         _ if d.muted => Some(super::pins::muted_mark(p)),
         Some(TabItemStatus::Attention) => Some(el().key("attention").size(7.0, 7.0).radius(3.5).fill(p.warning).a11y_hidden()),
-        Some(TabItemStatus::Unread | TabItemStatus::Failed) if !d.active => Some(el().key("unread").size(7.0, 7.0).radius(3.5).fill(p.accent).a11y_hidden()),
+        Some(TabItemStatus::Unread | TabItemStatus::Failed) if !d.active => Some(el().key("unread").size(7.0, 7.0).radius(3.5).fill(if d.status == Some(TabItemStatus::Failed) { p.danger } else { p.success }).a11y_hidden()),
         _ => None,
     };
     let ink = if d.active || d.status.is_some() { p.text } else { p.muted };
-    let title_el = match crate::session_menu_view::field(s, p, &target, UI_MED) {
+    let field = crate::session_menu_view::field(s, p, &target, UI_MED);
+    let editing = field.is_some();
+    let title_el = match field {
         Some(field) => field,
         None => text(d.title.clone()).font(UI).color(ink).grow(1.0).shrink().min_w(0.0).truncate_fade().dir(rune::Direction::Auto),
     };
@@ -253,7 +255,8 @@ fn vertical_session(s: &App, p: &Pal, r: &PinRef, nav_order: &[String], show_hin
         // Matches `TabNavItem` (`pinned-area.tsx:545-565`, `tab-nav.css:1-8`): 20×20 slot 4 pt from end.
         item = item.child(el().key("status").size(20.0, 20.0).center().child(m));
     }
-    item
+    let item = crate::view::tab_strip::activity_decoration(item, p, crate::view::tab_strip::tab_activity(s, &r.server, &r.session_id));
+    if editing { item } else { crate::surfaces::knowledge::session_drag_source(item, r.server.clone(), r.session_id.clone()) }
 }
 
 fn horizontal_session(s: &App, p: &Pal, r: &PinRef, nav_order: &[String], show_hints: bool) -> El {
@@ -261,13 +264,13 @@ fn horizontal_session(s: &App, p: &Pal, r: &PinRef, nav_order: &[String], show_h
     let target = Target::on(&r.server, &r.session_id, Spot::Row);
     let marked = s.kernel.slots.get(&crate::session_menu::MENUS).on.as_ref() == Some(&target);
     let avatar = if d.status == Some(TabItemStatus::Busy) && !show_hints {
-        session_view::style::tab_busy_glyph(crate::palette::kit(p), 14.0)
+        crate::view::tab_strip::busy_indicator(crate::palette::kit(p))
     } else {
         crate::icons::tab_badge(s, p, d.project, &d.title, d.shortcut, show_hints)
     };
     let dot = match d.status {
         Some(TabItemStatus::Attention) => Some(p.warning),
-        Some(TabItemStatus::Unread | TabItemStatus::Failed) if !d.active && !d.muted => Some(p.accent),
+        Some(TabItemStatus::Unread | TabItemStatus::Failed) if !d.active && !d.muted => Some(if d.status == Some(TabItemStatus::Failed) { p.danger } else { p.success }),
         _ => None,
     };
     let mut lead = el().size(16.0, 16.0).center().child(avatar);
@@ -298,7 +301,8 @@ fn horizontal_session(s: &App, p: &Pal, r: &PinRef, nav_order: &[String], show_h
     if d.muted {
         slot = slot.description(super::pins::muted_description(d.status));
     }
-    slot
+    let slot = crate::view::tab_strip::activity_decoration(slot, p, crate::view::tab_strip::tab_activity(s, &r.server, &r.session_id));
+    crate::surfaces::knowledge::session_drag_source(slot, r.server.clone(), r.session_id.clone())
 }
 
 /// A fold header's chevron and its turn (`transition-[transform,opacity]`: 150 ms, Tailwind's

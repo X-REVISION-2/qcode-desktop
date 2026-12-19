@@ -6,9 +6,13 @@
 const plugin = require("@opencode/plugin");
 const indicator = require("./indicator");
 const tab = require("./tab");
+const estimate = require("./estimate");
+const ui = require("@opencode/ui");
 
 module.exports = plugin.defineWindow((ctx) => {
     const I18n = ctx.GetService("I18n");
+    const Dialog = ctx.GetService("Dialog");
+    let statsVersion = 0;
     let handle = null;
     const state = {
         open: {},
@@ -55,6 +59,49 @@ module.exports = plugin.defineWindow((ctx) => {
         id: "usage",
         title: I18n.T("usage.view"),
         render: (view, props) => indicator.menu(env, view, props),
+    });
+
+    ctx.AddCommand({
+        id: "stats",
+        title: I18n.T("estimate.stats"),
+        slash: { name: "stats" },
+        run: () => {
+            statsVersion += 1;
+            Dialog.Open("stats");
+        },
+    });
+
+    ctx.AddDialog({
+        id: "stats",
+        title: I18n.T("estimate.stats"),
+        size: "normal",
+        render: () => {
+            const now = new Date();
+            const from = new Date(now.getFullYear(), 0, 1).getTime();
+            const response = env.Server.Resource(`/api/experimental/session/stats?from=${from}&tools=none`, statsVersion);
+            const stats = response.json?.data;
+            if (response.status !== "ready" || !stats) {
+                return ui.col({ pad: 16 }, [ui.text(I18n.T(
+                    response.status === "loading" ? "estimate.loading" : "estimate.error"
+                ))]);
+            }
+            return ui.col({ pad: 16, gap: 12 }, [
+                ui.text(I18n.T("estimate.year"), { color: "text-muted" }),
+                ui.text(estimate.format(env, stats.estimatedCost, stats.unpricedTokens ?? 0, estimate.total(stats.tokens)),
+                    { size: 28, color: "text-strong", tabular: true }),
+                ui.text(I18n.T("estimate.title"), { color: "text-muted" }),
+                ui.row({ gap: 8 }, [
+                    ui.text(I18n.T("usage.tokens")),
+                    ui.spacer(),
+                    ui.text(I18n.Number(estimate.total(stats.tokens)), { tabular: true }),
+                ]),
+                ui.row({ gap: 8 }, [
+                    ui.text(I18n.T("stats.totalCost")),
+                    ui.spacer(),
+                    ui.text(I18n.Number(stats.cost, { style: "currency" }), { tabular: true }),
+                ]),
+            ]);
+        },
     });
 
     // Opened from its header button, so it has no New tab card (Desktop gives it no menu item).

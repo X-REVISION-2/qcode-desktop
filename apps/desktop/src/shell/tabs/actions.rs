@@ -93,7 +93,7 @@ impl App {
             self.clear_preview(tx);
         }
         let hidden_route = match &*self.route {
-            Route::Session { server, .. } => crate::servers::registry::is_hidden(self, server),
+            Route::Session { server, .. } | Route::Knowledge { server, .. } => crate::servers::registry::is_hidden(self, server),
             Route::Draft(id) => self.tabs.iter().any(|t| t.is_draft() && t.id == *id && !self.tab_visible(t)),
             Route::Home | Route::Automations => false,
         };
@@ -566,7 +566,7 @@ impl App {
                 let root = self.root_of(id);
                 self.tabs.iter().find(|t| t.id == root && !t.is_draft() && t.server == *server).map(Tab::uid)
             }
-            Route::Home | Route::Automations => None,
+            Route::Home | Route::Automations | Route::Knowledge { .. } => None,
         }
     }
 

@@ -7,6 +7,7 @@ pub mod appearance;
 pub mod console_link;
 pub mod experimental;
 pub mod extensions;
+pub mod fun;
 pub mod general;
 pub mod models;
 pub mod models_title;
@@ -47,6 +48,7 @@ pub enum Page {
     #[default]
     General,
     Appearance,
+    Fun,
     Notifications,
     Shortcuts,
     Servers,
@@ -69,6 +71,7 @@ impl Page {
             Page::Worktrees => "workspaces",
             Page::General => "general",
             Page::Appearance => "appearance",
+            Page::Fun => "fun",
             Page::Notifications => "notifications",
             Page::Shortcuts => "shortcuts",
             Page::Servers => "servers",
@@ -90,6 +93,7 @@ impl Page {
             "workspaces" | "worktrees" => Page::Worktrees,
             "general" | "preferences" | "" => Page::General,
             "appearance" => Page::Appearance,
+            "fun" => Page::Fun,
             "notifications" => Page::Notifications,
             "shortcuts" | "keybinds" => Page::Shortcuts,
             "servers" | "server" => Page::Servers,
@@ -111,6 +115,7 @@ impl Page {
             Page::Worktrees => t!("settings.tab.workspaces"),
             Page::General => t!("settings.tab.preferences"),
             Page::Appearance => t!("settings.general.section.appearance"),
+            Page::Fun => t!("rune.settings.fun.title"),
             Page::Notifications => t!("settings.tab.notifications"),
             Page::Shortcuts => t!("settings.shortcuts.title"),
             Page::Servers => t!("settings.section.server"),
@@ -145,6 +150,7 @@ impl Page {
             Page::Worktrees => &ic::OUTLINE_WORKTREE,
             Page::General => &ic::SLIDERS,
             Page::Appearance => &ic::APPEARANCE,
+            Page::Fun => &ic::CUBE,
             Page::Notifications => &ic::NOTIFICATIONS,
             Page::Shortcuts => &ic::KEYBOARD,
             Page::Servers => &ic::SERVER,
@@ -729,6 +735,7 @@ pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
         Page::Worktrees => worktrees::view(s, p),
         Page::General => general::view(s, p),
         Page::Appearance => appearance::view(s, p),
+        Page::Fun => fun::view(s, p),
         Page::Notifications => notifications::view(s, p),
         Page::Shortcuts => shortcuts::view(s, p),
         Page::Servers => servers::view(s, p),

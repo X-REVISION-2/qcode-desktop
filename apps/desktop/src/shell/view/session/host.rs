@@ -53,6 +53,9 @@ impl session_view::TimelineHost for App {
     fn timeline_detail(&self) -> session_view::detail::Detail {
         self.settings.timeline_detail
     }
+    fn claude_verbs(&self) -> bool {
+        self.settings.claude_verbs
+    }
     fn code_block_lang(&self, language: &str) -> bool {
         plugin_host::surfaces::code_block_lang(self, language)
     }

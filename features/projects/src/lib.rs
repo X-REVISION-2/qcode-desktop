@@ -8,10 +8,12 @@
 
 #![forbid(unsafe_code)]
 
+pub mod discovery;
 pub mod home;
 pub mod host;
 pub mod import;
 pub mod jobs;
+mod migration;
 pub mod remote_picker;
 pub mod sidebar;
 

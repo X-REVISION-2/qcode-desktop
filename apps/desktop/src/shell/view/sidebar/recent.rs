@@ -493,9 +493,11 @@ fn session_row(
         show_hints: crate::tab_hints::shown(s),
     };
     let (server, menu_id) = (here.clone(), id.to_owned());
-    super::rows::recent_tab_row(s, p, row_data, move |s: &mut App, press: rune::PointerPress, tx: &mut Tx| {
+    let editing = row_data.editor.is_some();
+    let row = super::rows::recent_tab_row(s, p, row_data, move |s: &mut App, press: rune::PointerPress, tx: &mut Tx| {
         open_menu(s, &server, &menu_id, None, consolidated, press, tx)
-    })
+    });
+    if editing { row } else { crate::surfaces::knowledge::session_drag_source(row, here.clone(), id.to_owned()) }
 }
 
 /// Reorderable pinned rows in `Organize::Recent` (`TabStrip` handles drag reorder).
@@ -510,6 +512,7 @@ fn pinned_strip(s: &App, p: &Pal, strip_key: &str, sessions: &[&SessionInfo], pi
         let target = Target::on(&here, &info.id, Spot::Row);
         let muted = preferences::muted(&here, &info.id);
         let raw_mark = status(s, &info.id, false);
+        let activity = crate::view::tab_strip::tab_activity(s, &here, &info.id);
         let uid = crate::tabs::session_uid(&here, &info.id);
         let shortcut = nav_order.iter().position(|u| u == &uid).filter(|&i| i < 9).map(|i| i + 1);
         let mut item = TabItem::new(info.id.as_str(), crate::tabs::tab_title(&info.title))
@@ -521,9 +524,16 @@ fn pinned_strip(s: &App, p: &Pal, strip_key: &str, sessions: &[&SessionInfo], pi
             item = item.editor(field);
         }
         let (id, server, count) = (info.id.clone(), here.clone(), sessions.len());
+        let can_attach = crate::surfaces::knowledge::can_attach_session(s, &server);
+        let (drag_server, drag_id) = (server.clone(), id.clone());
         item.decorate(move |slot, _| {
             let slot = if muted { super::pins::marked_slot(slot, super::pins::muted_mark(p), raw_mark) } else { slot };
-            slot.non_closable_tab::<App>().on_secondary_press(move |s: &mut App, press: rune::PointerPress, tx: &mut Tx| {
+            let slot = if can_attach {
+                let rtl = opencode_i18n::direction() == opencode_i18n::Direction::Rtl;
+                slot.child(crate::surfaces::knowledge::drag_handle(p, drag_server, drag_id)
+                    .pin(rtl.then_some(4.0), Some(4.0), (!rtl).then_some(4.0), None))
+            } else { slot };
+            crate::view::tab_strip::activity_decoration(slot, p, activity).non_closable_tab::<App>().on_secondary_press(move |s: &mut App, press: rune::PointerPress, tx: &mut Tx| {
                 open_menu(s, &server, &id, Some((index, count)), false, press, tx)
             })
         })
@@ -535,7 +545,7 @@ fn pinned_strip(s: &App, p: &Pal, strip_key: &str, sessions: &[&SessionInfo], pi
         .active(selected.as_deref())
         .fill(p.bg_deep)
         .close_icon(&ic::XMARK_SMALL)
-        .busy_indicator(|k| session_view::style::tab_busy_glyph(k, 14.0))
+        .busy_indicator(crate::view::tab_strip::busy_indicator)
         .label(t!("sidebar.recent.pinned"))
         .on_select(|s: &mut App, id, tx| s.open(id, tx))
         .on_hover(|s: &mut App, id, inside, _| {
@@ -622,6 +632,7 @@ fn open_menu(
         menu = menu.submenu(sub_id, title, sub);
     }
     menu = menu
+        .item(Item::new("knowledge-attach", "Attach to new session"))
         .item(Item::new("export", format!("{}\u{2026}", t!("common.export"))).enabled(!s.exporting(server, id)))
         .separator()
         .item(Item::new("archive", t!("common.archive")))
@@ -640,6 +651,7 @@ fn open_menu(
         }
         let visible = || pinned_keys(s);
         match picked {
+            "knowledge-attach" => crate::surfaces::knowledge::attach_session(s, &srv, &sid, true, tx),
             "pin" => s.project_state.recent.pin(pin),
             "unpin" => s.project_state.recent.unpin(&pin),
             dir @ ("up" | "down") => {
@@ -724,7 +736,7 @@ fn drafts_strip(s: &App, p: &Pal, drafts: &[&crate::tabs::Tab], consolidated: bo
         .active(selected)
         .fill(p.bg_deep)
         .close_icon(&ic::XMARK_SMALL)
-        .busy_indicator(|k| session_view::style::tab_busy_glyph(k, 14.0))
+        .busy_indicator(crate::view::tab_strip::busy_indicator)
         .label(t!("sidebar.inbox.section.drafts"))
         .on_select(|s: &mut App, id, tx| s.select_tab(id, tx))
         .on_close(|s: &mut App, id, tx| s.close_tab(id, tx))

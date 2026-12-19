@@ -179,8 +179,8 @@ impl Index {
 
     /// The first row in timeline order holding a match, among the first `limit` that can: a
     /// query that matches nearly every row finds it in the first rows.
-    pub fn first_match(&self, query: &str, fold: Fold, limit: usize) -> Option<usize> {
-        self.candidate_rows(query).take(limit).find(|&r| !self.matches(r, query, fold).is_empty())
+    pub fn first_match(&self, query: &str, fold: Fold, sensitive: bool, limit: usize) -> Option<usize> {
+        self.candidate_rows(query).take(limit).find(|&r| !self.matches(r, query, fold, sensitive).is_empty())
     }
 
     /// [`Self::candidates`] in order, found as they're asked for: one letters scan from the
@@ -228,20 +228,22 @@ impl Index {
     }
 
     /// Row `row`'s matches as source byte ranges of its text (several where a match spans markup).
-    pub fn matches(&self, row: usize, query: &str, fold: Fold) -> Vec<Vec<Range<usize>>> {
+    pub fn matches(&self, row: usize, query: &str, fold: Fold, sensitive: bool) -> Vec<Vec<Range<usize>>> {
         let body = self.source.body(row);
+        let case = if sensitive { Case::Sensitive } else { Case::Folded(fold) };
         match (self.source.kind(row), &self.rendered[row]) {
+            (Kind::Bubble, _) if sensitive => body.match_indices(query).map(|(at, m)| vec![at..at + m.len()]).collect(),
             (Kind::Bubble, _) => fold.find(body, query).into_iter().map(|r| vec![r]).collect(),
-            (Kind::Reply, Some(r)) => r.find(body, query, Case::Folded(fold)),
-            (Kind::Reply, None) => rune_kit::markdown::find(body, query, Case::Folded(fold)),
-            (Kind::Outline, _) => session_view::genui::find(body, query),
+            (Kind::Reply, Some(r)) => r.find(body, query, case),
+            (Kind::Reply, None) => rune_kit::markdown::find(body, query, case),
+            (Kind::Outline, _) => session_view::genui::find_case(body, query, case),
         }
     }
 
     /// Every row's matches among `rows`, in timeline order.
-    pub fn search(&self, rows: &[usize], query: &str, fold: Fold) -> Results {
+    pub fn search(&self, rows: &[usize], query: &str, fold: Fold, sensitive: bool) -> Results {
         Results::new(rows.iter().filter_map(|&r| {
-            let ranges = self.matches(r, query, fold);
+            let ranges = self.matches(r, query, fold, sensitive);
             (!ranges.is_empty()).then(|| (self.source.key(r), ranges))
         }))
     }

@@ -25,3 +25,11 @@ cargo run -p opencode-desktop -- --live
 ```
 
 The app requires an OpenCode-compatible server. See the [upstream architecture](ARCHITECTURE.md) and [development guide](docs/fast-builds.md) for build details. This branch does not publish installers yet; upstream download links are for upstream builds.
+
+## Import conversations
+
+On Home, open the project’s three-dot menu and choose **Import session**. qcode lists local Claude Code and Codex sessions for that project. Pick one, or choose a file to import a qcode JSON export, a Claude Code or Codex JSONL conversation, a Claude conversation JSON file, or a Markdown file. Use headings such as `## User` and `## Assistant` for Markdown transcripts; a Markdown file without role headings becomes one user message.
+
+The import preserves conversation text and order. External tool calls, attachments, and provider-specific metadata are not migrated. The selected server stores the imported text in the project, where it becomes context if you continue the session.
+
+On macOS, `apps/desktop/scripts/dev.sh --release` builds, installs, and launches `~/Applications/qcode Desktop.app`.

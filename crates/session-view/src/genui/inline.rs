@@ -5,7 +5,6 @@ use std::marker::PhantomData;
 use std::ops::Range;
 
 use rune::{Color, El, TextStyle, col, text};
-use rune_kit::markdown;
 use rune_parts::Node;
 use rune_parts::view::{PartsResolver, outline as draw};
 
@@ -58,11 +57,6 @@ fn words_from(line: &str, name: &str) -> usize {
 /// The words an outline shows through the resolver, in order: `(offset in body, words)`.
 pub fn pieces<'a>(body: &'a str, src_at: usize, nodes: &[Node]) -> Vec<(usize, &'a str)> {
     located(body, src_at, nodes).into_iter().map(|(n, at)| (at, &body[at..at + n.part.text.len()])).collect()
-}
-
-/// Matches of `query` in one part's words, as they draw.
-pub(super) fn find(words: &str, query: &str) -> Vec<Vec<Range<usize>>> {
-    markdown::find(words, query, super::folded())
 }
 
 /// Words that need Markdown to draw as written; the rest draw as plain text, which is cheaper.

@@ -5,6 +5,7 @@
 
 const ui = require("@opencode/ui");
 const json = require("./json");
+const estimate = require("./estimate");
 
 const tab = {};
 
@@ -159,7 +160,7 @@ const RAW_JSON = Object.freeze({
 
 // `raws`: the messages Desktop holds, null until they're read; the counts wait for them, the step's
 // figures (the host's, off the same messages) don't.
-function stats(env, session, sid, raws, wide) {
+function stats(env, session, sid, raws, wide, apiCost) {
     const I18n = env.I18n;
     // The step whose tokens fill the context window, as the header reads it (`lastAssistantWithUsage`
     // on the messages the app holds, after the last finished compaction and before a staged revert).
@@ -252,6 +253,7 @@ function stats(env, session, sid, raws, wide) {
     if (costValue != null) {
         cells.push(stat("stats.totalCost", costValue));
     }
+    if (apiCost != null) cells.push(stat("estimate.title", apiCost));
     cells.push(stat("stats.sessionCreated", time(session ? session.created : null)));
     cells.push(stat("stats.lastActivity", time(session ? session.usageCreated : null)));
     const lines = [];
@@ -562,18 +564,19 @@ function held(env, sid, session) {
 tab.panel = function (env, view, props) {
     const sid = props.sessionId;
     const session = env.Sessions.Get(sid);
+    const apiCost = estimate.forSession(env, session);
     const [raws, generation] = held(env, sid, session);
     const wide = props.width >= 512;
     const exp = env.state.export;
     const exporting = exp.kind === "exporting" && exp.sessionId === sid;
     const look = `${env.Theme.Current().id}:${env.Theme.IsDark()}:${env.I18n.Locale().id}`;
-    const version = `${session ? session.version : null}:${generation}:${env.state.toggles}:${exporting}:${wide}:${Math.round(props.width)}:${props.placement}:${look}`;
+    const version = `${session ? session.version : null}:${generation}:${apiCost}:${env.state.toggles}:${exporting}:${wide}:${Math.round(props.width)}:${props.placement}:${look}`;
     return view.Memo(`panel-${sid}`, version, () => {
         // The figures move only with the session and its messages: a rebuild for a raw message
         // opening or an export reuses them.
-        const figures = `${session ? session.version : null}:${generation}:${wide}:${look}`;
+        const figures = `${session ? session.version : null}:${generation}:${apiCost}:${wide}:${look}`;
         const content = ui.col(CONTENT, [
-            view.Memo(`stats-${sid}`, figures, () => stats(env, session, sid, raws, wide)),
+            view.Memo(`stats-${sid}`, figures, () => stats(env, session, sid, raws, wide, apiCost)),
             rawMessages(env, view, sid, raws || [], generation, exporting, look),
         ]);
         // The side region's tab sits 8 under the strip; a narrow window's view has no strip.

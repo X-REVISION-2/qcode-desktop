@@ -3,6 +3,7 @@
 // only the ring, which opens the usage menu; and the ring that leads the tab's title.
 
 const ui = require("@opencode/ui");
+const estimate = require("./estimate");
 
 const indicator = {};
 
@@ -64,9 +65,10 @@ indicator.header = function (env, view, props) {
         return null;
     }
     const usage = indicator.usage(env, session);
+    const apiCost = estimate.forSession(env, session);
     const open = env.Popover.IsOpen("usage");
     const compact = props.compact === true;
-    const version = `${usage.total}:${usage.percent}:${usage.cost}:${usage.showCost}:${compact}:${open}:${themeKey(env)}`;
+    const version = `${usage.total}:${usage.percent}:${usage.cost}:${usage.showCost}:${apiCost}:${compact}:${open}:${themeKey(env)}`;
     return view.Memo(`header-${sid}`, version, () => {
         function button(label, children, onPress, pressed) {
             return ui.row(
@@ -148,6 +150,14 @@ indicator.header = function (env, view, props) {
                 )
             );
         }
+        if (apiCost != null) {
+            children.push(ui.text(`· ${env.I18n.T("estimate.short")} ${apiCost}`, {
+                size: 13,
+                lineHeight: 20,
+                color: "text-faint",
+                tabular: true,
+            }));
+        }
         const label = env.I18n.T("usage.toggle");
         return ui.row({}, [
             button(
@@ -169,6 +179,7 @@ indicator.menu = function (env, view, _props) {
         return null;
     }
     const usage = indicator.usage(env, session);
+    const apiCost = estimate.forSession(env, session);
     const font = { size: 13, weight: "regular", lineHeight: 16, tracking: -0.04 };
     function line(name, value) {
         return ui.row({ h: 28, px: 12, gap: 16, align: "center" }, [
@@ -196,6 +207,7 @@ indicator.menu = function (env, view, _props) {
     if (usage.showCost) {
         rows.push(line(env.I18n.T("usage.cost"), env.I18n.Number(usage.cost, { style: "currency" })));
     }
+    if (apiCost != null) rows.push(line(env.I18n.T("estimate.title"), apiCost));
     rows.push(line(env.I18n.T("usage.usage"), `${usage.percent ?? 0}%`));
     rows.push(ui.box({ w: "full", py: 2 }, [ui.box({ w: "full", h: 1, fill: "border-weak" })]));
     rows.push(
@@ -231,7 +243,7 @@ indicator.menu = function (env, view, _props) {
             key: "context-usage-menu",
             role: "list",
             label: env.I18n.T("usage.view"),
-            w: 200,
+            w: 260,
             pad: 2,
             radius: 6,
             fill: "surface-1",

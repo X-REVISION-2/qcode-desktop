@@ -17,6 +17,7 @@ const COUNT: TextStyle = TextStyle::new(11.0, 440.0).lh(16.0).features("\"tnum\"
 fn input_shell(s: &dyn FindHost, p: &Pal) -> El {
     session_view::style::field(&s.find().input, UI)
         .key("find-input")
+        .label_static(opencode_i18n::t!("session.search.placeholder"))
         .spellcheck(s.spellcheck())
         .single_line()
         .truncate_fade()
@@ -72,7 +73,7 @@ fn step_button_shell(p: &Pal, up: bool, enabled: bool) -> El {
     }
 }
 
-fn build_bar(s: &dyn FindHost, p: &Pal, input: El, steps: [El; 2], close_btn: El) -> El {
+fn build_bar(s: &dyn FindHost, p: &Pal, input: El, steps: [El; 2], case_btn: El, close_btn: El) -> El {
     let find = s.find();
     // `{activeDisplay}/{count}` while the field holds anything, a space included (`showCount`).
     let total = find.count();
@@ -96,7 +97,7 @@ fn build_bar(s: &dyn FindHost, p: &Pal, input: El, steps: [El; 2], close_btn: El
     };
     bar.transition(Transition::none())
         .h(28.0)
-        .w(240.0)
+        .w(270.0)
         .pl(8.0)
         .pr(4.0)
         // The value (icon and field, 6 apart), the count, and the button group (0 gap inside,
@@ -117,7 +118,7 @@ fn build_bar(s: &dyn FindHost, p: &Pal, input: El, steps: [El; 2], close_btn: El
                 .child(input),
         )
         .children(count)
-        .child(row().key("find-actions").center_y().children(steps).child(close_btn))
+        .child(row().key("find-actions").center_y().child(case_btn).children(steps).child(close_btn))
 }
 
 /// The session header's Find bar (`TimelineSearchBar`).
@@ -130,6 +131,14 @@ pub fn bar<H: FindHost + 'static>(s: &H, p: &Pal) -> Option<El> {
         .on_input_change(|s: &mut H, tx: &mut Tx| crate::typed(s, tx))
         .on_input_key(|s: &mut H, ev, tx| crate::input_key(s, ev, tx));
     let close = close_button_shell(p).on_press_tx(|s: &mut H, tx: &mut Tx| crate::close(s, tx));
+    let sensitive = s.find().open().is_some_and(|o| o.sensitive);
+    let case_btn = row().key("find-case").role("button").label_static(if sensitive { "Match case on" } else { "Match case off" })
+        .help(if sensitive { "Match case on" } else { "Match case off" })
+        .size(24.0, 20.0).center().radius(4.0).preserve_focus_on_press(true)
+        .fill(if sensitive { p.hover } else { rune::Color::TRANSPARENT })
+        .hover(p.hover).press(p.pressed)
+        .on_press_tx(|s: &mut H, tx: &mut Tx| crate::toggle_case(s, tx))
+        .child(text("Aa").font(UI).color(p.text));
     let enabled = s.find().count() > 0;
     let step = |up: bool| {
         let b = step_button_shell(p, up, enabled);
@@ -144,7 +153,7 @@ pub fn bar<H: FindHost + 'static>(s: &H, p: &Pal) -> Option<El> {
             b
         }
     };
-    Some(build_bar(s, p, input, [step(true), step(false)], close))
+    Some(build_bar(s, p, input, [step(true), step(false)], case_btn, close))
 }
 
 fn keyed<H: 'static>(item: MenuItem<H>, bind: Bind) -> MenuItem<H> {

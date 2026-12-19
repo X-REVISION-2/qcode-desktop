@@ -370,7 +370,9 @@ fn tab_row(s: &App, p: &Pal, g: &Group, t: &crate::tabs::Tab, tab_index: usize, 
         (true, None) => icon(&crate::view::tab_strip::DRAFT_PENCIL, 16.0).color(if active { p.icon } else { p.icon_muted }),
         (false, _) => crate::icons::tab_badge(s, p, face.project, &project_or_dir(face.project, face.dir), shortcut, show_hints),
     };
-    let title_el = match crate::session_menu_view::field(s, p, &target, UI_MED) {
+    let field = crate::session_menu_view::field(s, p, &target, UI_MED);
+    let can_attach = !draft && field.is_none() && crate::surfaces::knowledge::can_attach_session(s, &t.server);
+    let title_el = match field {
         Some(field) => field,
         None => text(face.title.clone()).font(UI).color(if active || mark.is_some() { p.text } else { p.muted }).grow(1.0).shrink().min_w(0.0).truncate_fade().dir(rune::Direction::Auto),
     };
@@ -469,6 +471,7 @@ fn tab_row(s: &App, p: &Pal, g: &Group, t: &crate::tabs::Tab, tab_index: usize, 
         })
         .child(el().size(16.0, 16.0).center().child(avatar))
         .child(title_el)
+        .children(can_attach.then(|| crate::surfaces::knowledge::drag_handle(p, t.server.clone(), t.id.clone())))
         .child(tail);
 
     if let Some((color, _)) = combine {

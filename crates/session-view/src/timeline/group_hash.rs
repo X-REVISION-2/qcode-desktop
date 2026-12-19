@@ -475,7 +475,7 @@ pub(super) fn calls_aux_stamp<S: TimelineHost>(s: &S, steps: &[Step<'_>]) -> u64
     h.finish()
 }
 
-pub(super) type LookStamp = (usize, u64, bool, bool, bool, u8, &'static str, bool, u64);
+pub(super) type LookStamp = (usize, u64, bool, bool, bool, u8, &'static str, bool, u64, bool);
 pub(super) type BaseStamp<'a> = (&'a str, LookStamp, u64, [u32; 3], bool);
 pub(super) type TurnStamp<'a> = (BaseStamp<'a>, [u32; 3], crate::detail::Detail, [bool; 5]);
 pub(super) type GroupInnerStamp = (u64, u64, u64);
@@ -507,6 +507,7 @@ impl<'a> RowMemoContext<'a> {
             opencode_i18n::locale().id(),
             crate::style::hover_none(),
             s.transcript_source_id(),
+            s.claude_verbs(),
         );
         let geom = [
             row.room_under(s).to_bits(),

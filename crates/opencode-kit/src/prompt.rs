@@ -49,6 +49,38 @@ pub struct PathAttachment {
     pub path: String,
 }
 
+impl PathAttachment {
+    pub fn is_knowledge_snapshot(&self) -> bool {
+        self.path.starts_with("data:text/plain;qcode-ref=") || self.path.starts_with("qcode-knowledge:")
+    }
+
+    /// Restores a Markdown snapshot from a queued message without rereading its source document.
+    pub fn from_knowledge_file(file: &Value) -> Option<Self> {
+        let source = file["source"]["uri"].as_str()?;
+        let id = source.strip_prefix("qcode-knowledge:")?;
+        let name = file["name"].as_str()?.to_owned();
+        let path = if let Some(data) = file["data"].as_str() {
+            format!("data:text/plain;qcode-ref={id};base64,{data}")
+        } else {
+            format!("{source},{}", file["uri"].as_str()?.strip_prefix("media:")?)
+        };
+        Some(Self { name, path, mime: "text/plain".into() })
+    }
+
+    pub(crate) fn knowledge_input(&self) -> Value {
+        if let Some((source, hash)) = self.path.split_once(',')
+            && source.starts_with("qcode-knowledge:")
+        {
+            return serde_json::json!({
+                "uri": format!("media:{hash}"),
+                "name": self.name,
+                "source": { "type": "uri", "uri": source },
+            });
+        }
+        serde_json::json!({ "uri": self.path, "name": self.name })
+    }
+}
+
 /// One `PromptInput.FileAttachment`: `uri` is a `data:` URL (see [`data_url`]), `file://`, or a
 /// `media:<hash>` ref the server sent, which it re-admits from its stored bytes; empty when the
 /// file's bytes go `inline`.
@@ -155,7 +187,7 @@ impl Prompt {
         if display.is_some() || !self.attachments.is_empty() || !self.comments.is_empty() {
             // Desktop reads `displayText` only beside a `comments` list.
             let attachments: Vec<Value> =
-                self.attachments.iter().map(|a| serde_json::json!({ "name": a.name, "mime": a.mime, "path": a.path })).collect();
+                self.attachments.iter().filter(|a| !a.is_knowledge_snapshot()).map(|a| serde_json::json!({ "name": a.name, "mime": a.mime, "path": a.path })).collect();
             let comments: Vec<Value> = self.comments.iter().map(crate::quote::PromptComment::json).collect();
             metadata.insert("displayText".into(), display.unwrap_or(&self.text).clone().into());
             metadata.insert("comments".into(), comments.into());
@@ -196,7 +228,7 @@ impl Prompt {
     /// file's `uri`.
     fn input(&self, inline: &dyn Fn(usize, &Inline) -> String) -> Value {
         let mut body = serde_json::json!({ "text": self.text });
-        if !self.files.is_empty() {
+        if !self.files.is_empty() || self.attachments.iter().any(PathAttachment::is_knowledge_snapshot) {
             let mut n = 0;
             body["files"] = self
                 .files
@@ -218,6 +250,7 @@ impl Prompt {
                     }
                     v
                 })
+                .chain(self.attachments.iter().filter(|file| file.is_knowledge_snapshot()).map(PathAttachment::knowledge_input))
                 .collect();
         }
         if !self.agents.is_empty() {
@@ -252,7 +285,7 @@ impl Prompt {
 
 /// Appends `Attached file:` lines for path-referenced attachments.
 pub fn path_lines(text: &str, refs: &[PathAttachment]) -> String {
-    let lines = refs.iter().map(|r| format!("Attached file: `{}`", r.path));
+    let lines = refs.iter().filter(|r| !r.is_knowledge_snapshot()).map(|r| format!("Attached file: `{}`", r.path));
     (!text.trim().is_empty())
         .then(|| text.to_owned())
         .into_iter()

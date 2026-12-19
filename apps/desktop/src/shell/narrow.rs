@@ -40,6 +40,14 @@ impl NarrowHost for App {
         self.route == Route::Home && !App::settings_open(self)
     }
 
+    fn knowledge_tab_selected(&self) -> Option<bool> {
+        (!cfg!(target_arch = "wasm32")).then(|| crate::surfaces::knowledge::active(self))
+    }
+
+    fn open_knowledge(&mut self, tx: &mut Tx) {
+        crate::surfaces::knowledge::open(self, tx);
+    }
+
     fn chrome(&self) -> NarrowChrome {
         let c = crate::view::chrome();
         NarrowChrome { hairline: c.hairline, bottom: c.bottom }

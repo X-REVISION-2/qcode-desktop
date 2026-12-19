@@ -25,6 +25,7 @@ pub(crate) mod http;
 mod hub;
 mod ids;
 mod jobs;
+pub mod knowledge;
 mod machine_files;
 pub mod mcp;
 mod media;
@@ -371,7 +372,7 @@ impl Server {
     }
 
     /// `write`, waiting up to `timeout` for the reply.
-    pub(crate) fn write_within(&self, method: &'static str, path: &str, body: Option<Value>, timeout: Duration) -> Result<Value, WireError> {
+    pub fn write_within(&self, method: &'static str, path: &str, body: Option<Value>, timeout: Duration) -> Result<Value, WireError> {
         self.write_raw(method, path, body.map(|b| b.to_string().into_bytes()), Some(timeout))
     }
 

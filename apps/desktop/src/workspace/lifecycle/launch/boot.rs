@@ -230,6 +230,15 @@ pub fn apply_app_icon() {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+fn registered_server(default: &Server) -> Option<Server> {
+    if crate::servers::sidecar::managed() {
+        crate::servers::sidecar::registered_server()
+    } else {
+        opencode_kit::local_service::registered(default)
+    }
+}
+
 /// Initial server target: `--server` if passed, otherwise `:4096` (plus `service.json` discovery
 /// immediately when `on_ready` won't run, such as `--live --snap`).
 pub fn initial_server() -> Server {
@@ -239,6 +248,9 @@ pub fn initial_server() -> Server {
     // reader must therefore take ordinary message payloads, including for the initial page.
     let server = Server::new(&explicit.clone().unwrap_or_else(opencode_kit::client::default_server));
     if explicit.is_none() && !deferred() {
+        #[cfg(not(target_arch = "wasm32"))]
+        return crate::servers::sidecar::discover(&server, None).0;
+        #[cfg(target_arch = "wasm32")]
         opencode_kit::local_service::discover_local_server(&server)
     } else {
         server
@@ -376,7 +388,7 @@ pub fn head_start() {
     let (read, first) = std::sync::mpsc::channel();
     let work = move || {
         let default = Server::new(&opencode_kit::client::default_server());
-        let candidate = opencode_kit::local_service::registered(&default).filter(Server::reachable);
+        let candidate = registered_server(&default).filter(Server::reachable);
         reached.send(candidate.as_ref().map(|c| c.base.clone())).ok();
         let Some(candidate) = candidate else { return };
         REACHED.store(true, Ordering::Relaxed);
@@ -421,7 +433,15 @@ fn probe(server: &Server, discover: bool, grace: Duration, mut registered_up: Op
     loop {
         let tried = Instant::now();
         // Finding the server tried its address: it isn't tried again here.
-        let (actual, up) = if discover { opencode_kit::local_service::discover_local_reach(server, registered_up.take()) } else { (server.clone(), None) };
+        let (actual, up) = if discover {
+            #[cfg(not(target_arch = "wasm32"))]
+            let result = crate::servers::sidecar::discover(server, registered_up.take());
+            #[cfg(target_arch = "wasm32")]
+            let result = opencode_kit::local_service::discover_local_reach(server, registered_up.take());
+            result
+        } else {
+            (server.clone(), None)
+        };
         if up.unwrap_or_else(|| actual.reachable()) {
             return (actual, true);
         }
@@ -493,7 +513,7 @@ pub(super) fn spawn_probe_waking(s: &App, beta_tabs: bool, fallback_fixture: boo
             && let Ok(reach) = head.reach.recv()
         {
             registered_up = Some(reach.is_some());
-            let candidate = opencode_kit::local_service::registered(&server).filter(|c| reach.as_deref() == Some(c.base.as_str()));
+            let candidate = registered_server(&server).filter(|c| reach.as_deref() == Some(c.base.as_str()));
             if let Some(candidate) = candidate {
                 took.set(Instant::now()).ok();
                 if let Some(w) = &wake {

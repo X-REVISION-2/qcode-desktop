@@ -159,6 +159,7 @@ pub(crate) fn sync_index_inner(s: &mut dyn FindHost) -> bool {
         return false;
     };
     let q = s.find().query().to_owned();
+    let sensitive = s.find().open().is_some_and(|o| o.sensitive);
     let indexed = s.find().open().is_some_and(|o| o.index.as_ref().is_some_and(|i| i.source.shape == shape));
     let mut should_seek = false;
     let waiting = s.find().open().is_some_and(|o| matches!(o.answer, Answer::Waiting { .. }));
@@ -180,19 +181,19 @@ pub(crate) fn sync_index_inner(s: &mut dyn FindHost) -> bool {
             Some(index) if indexed => match index.candidates_within(&q, KEY_BUDGET) {
                 // Few rows can match: all of them, now (including right when `f.indexer` lands
                 // after a tab switch or early keystroke, avoiding a second worker hop).
-                Some(rows) => Answer::Complete { query: q.clone(), shape, results: Arc::new(index.search(&rows, &q, fold)) },
+                Some(rows) => Answer::Complete { query: q.clone(), shape, results: Arc::new(index.search(&rows, &q, fold, sensitive)) },
                 // Too many: the first match in the session, which official lights and brings into
                 // view on every new query (`search-machine.ts` `queryChanged`, `seek(.., 0)`), found
                 // by scanning from the start, and the rows on screen; the worker counts the rest.
                 None => {
                     let mut rows = rows_on_screen(s, &current, &index);
-                    let first = index.first_match(&q, fold, KEY_BUDGET);
+                    let first = index.first_match(&q, fold, sensitive, KEY_BUDGET);
                     rows.extend(first);
                     rows.sort_unstable();
                     rows.dedup();
                     Answer::Partial {
                         query: q.clone(),
-                        results: Arc::new(index.search(&rows, &q, fold)),
+                        results: Arc::new(index.search(&rows, &q, fold, sensitive)),
                         reveal: want_reveal && first.is_none(),
                     }
                 }
@@ -261,7 +262,7 @@ pub(crate) fn sync_index_inner(s: &mut dyn FindHost) -> bool {
             open.matching = job;
             f.matcher.request((index, q), move |(index, q): (Arc<Index>, String)| {
                 let rows = index.candidates(&q);
-                let results = Arc::new(index.search(&rows, &q, fold));
+                let results = Arc::new(index.search(&rows, &q, fold, sensitive));
                 (index.source.shape, q, results)
             });
         }
