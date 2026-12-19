@@ -1,6 +1,6 @@
 {
   "$comment": "The OpenCode plugin contract: the single source of truth for TypeScript plugin declarations (plugins/opencode.d.ts), plugin.toml schema, API docs and the host's Rust decoders. Edit this file, then run `cargo run -p opencode-plugin-spec -- --write`. Type strings use the canonical contract DSL; `integer` is a whole number (JS `number`), `buffer` maps to `Uint8Array`, and `*Async` methods return `Promise<T>`.",
-  "contract": "1.15",
+  "contract": "1.16",
   "versioning": {
     "format": "MAJOR.MINOR",
     "rules": [
@@ -2732,6 +2732,8 @@
       { "name": "InsertText", "kind": "method", "sig": "(text: string) -> ()", "since": "1.14", "doc": "Inserts text at the current caret in the active composer." },
       { "name": "Focus", "kind": "method", "sig": "() -> ()", "since": "1.14", "doc": "Focuses the active composer input." },
       { "name": "SetModel", "kind": "method", "sig": "(providerId: string, modelId: string, variant: string?) -> ()", "since": "1.14", "doc": "Switches the active composer's selected model and optional variant." },
+      { "name": "Agent", "kind": "method", "sig": "() -> string?", "since": "1.16", "doc": "The agent selected in the active session or draft composer." },
+      { "name": "ApplyProfile", "kind": "method", "sig": "(providerId: string, modelId: string, agent: string, variant: string?) -> boolean", "since": "1.16", "doc": "Validates and applies a model, agent and explicit reasoning effort together to the active composer." },
       { "name": "Quotable", "kind": "method", "sig": "() -> boolean", "since": "1.14", "doc": "Whether the active composer can currently accept a quote card." },
       { "name": "AttachQuote", "kind": "method", "sig": "(spec: ComposerQuoteSpec) -> ()", "since": "1.14", "doc": "Attaches a quote card to the active composer." },
       { "name": "TextChanged", "kind": "signal", "payload": "string", "since": "1.14", "doc": "Fires with the new text when the active composer's text changes." },

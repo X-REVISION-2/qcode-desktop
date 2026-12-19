@@ -189,6 +189,10 @@ pub(super) fn tab_row(s: &App, p: &Pal, t: &crate::tabs::Tab, index: usize, nav_
             .on_secondary_press(move |s: &mut App, press: PointerPress, tx: &mut Tx| super::menu::tab(s, &menu_uid, press, tx));
     }
 
+    if !draft && !is_editing && crate::surfaces::knowledge::can_attach_session(s, &t.server) {
+        r = r.child(crate::surfaces::knowledge::drag_handle(p, t.server.clone(), t.id.clone()));
+    }
+
     let stacked = drag_count.map(|_| {
         el().key("stack")
             .pin(Some(3.0), Some(super::REACH + 3.0), Some(3.0), None)

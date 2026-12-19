@@ -478,6 +478,7 @@ fn queue_row<H: QueueHost + 'static>(p: &Pal, session: &str, r: &QueueRow, ids: 
     let (su, iu) = (session.to_owned(), r.id.clone());
     let (sr, ir) = (session.to_owned(), r.id.clone());
     let (se, ie) = (session.to_owned(), r.id.clone());
+    let (sc, icopy) = (session.to_owned(), r.id.clone());
     // A lifted row takes no hover: dnd-kit turns off the pointer for what it drags.
     let shown = match (r.pending || st.parked || st.editing, st.lifted) {
         (true, _) => Shown::Always,
@@ -572,6 +573,19 @@ fn queue_row<H: QueueHost + 'static>(p: &Pal, session: &str, r: &QueueRow, ids: 
         row().key("actions").gap(4.0).center_y().child(rune_kit::Loader::new().size(14.0).color(p.faint).build(opencode_ui::palette::kit(p)))
     } else {
         let mut actions = reveal(row().key("actions").gap(4.0).center_y());
+        actions = actions.child(row().key("copy-text").role("button").label_static("Copy prompt text only")
+            .help("Copy prompt text only").size(24.0, 24.0).center().radius(4.0).hover(p.hover).press(p.pressed)
+            .on_press_tx(move |s: &mut H, tx: &mut Tx| {
+                if let Some(item) = s.inboxes().get(&sc).and_then(|inbox| inbox.queued().find(|item| item.id == icopy))
+                    && !item.text.trim().is_empty()
+                {
+                    tx.copy(item.text.clone());
+                    s.toast_succeed("Prompt text copied".into(), String::new());
+                } else {
+                    s.toast_fail("Queued prompt text is unavailable".into(), String::new());
+                }
+            })
+            .child(icon(&ic::OUTLINE_COPY, 16.0).color(p.icon_muted)));
         if !st.editing {
             actions = actions
                 .child(steer.child(marker(format!("steer-{}", st.index))))

@@ -607,10 +607,10 @@ pub(crate) fn prompt_style(s: &App, font: rune::TextStyle, color: Color) -> (run
 /// How far the aura reaches past the prompt box's edge, in points.
 const AURA_BLEED: f32 = 40.0;
 
-/// The prompt's aura slot: shown while the prompt is selected or the playground is editing.
-pub(crate) fn prompt_aura(s: &App, focused: bool) -> Option<El> {
+/// Previews a composer effect while its Playground controls are open.
+pub(crate) fn prompt_aura(s: &App) -> Option<El> {
     let editor = state(s);
-    if !focused && !editor.editing() {
+    if !super::visible() || !editor.editing() {
         return None;
     }
     let mut patch = effective(editor, COMPOSER, COMPOSER.id, &editor.profile);
@@ -618,7 +618,7 @@ pub(crate) fn prompt_aura(s: &App, focused: bool) -> Option<El> {
     let style = patch
         .get(Field::Effect)
         .and_then(|name| AURA_STYLES.iter().position(|&style| style == name))
-        .unwrap_or(1);
+        .unwrap_or(0);
     if style == 0 {
         return None;
     }

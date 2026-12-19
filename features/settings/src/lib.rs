@@ -172,6 +172,8 @@ pub struct Settings {
     pub wrap_code_blocks: bool,
     /// Preferences › Timeline › Scroll to bottom on submit (Rune's own `scrollToBottomOnSubmit`).
     pub scroll_to_bottom_on_submit: bool,
+    /// Fun › Claude verbs (`claudeVerbs`, default true).
+    pub claude_verbs: bool,
     /// Preferences › Timeline › Open file links in (Rune's own `fileLinks`).
     pub file_links: FileLinks,
     /// Experimental › New navigation (`settings.v3` -> `navigation`, `opencode#67793`).
@@ -238,6 +240,7 @@ impl Default for Settings {
             turn_diffs: false,
             wrap_code_blocks: false,
             scroll_to_bottom_on_submit: true,
+            claude_verbs: true,
             file_links: FileLinks::default(),
             new_navigation: new_navigation::NavigationSettings::default(),
         }
@@ -250,6 +253,7 @@ impl Settings {
         if let Some(m) = v.as_object_mut() {
             m.insert("keepServiceRunning".into(), json!(self.keep_service_running));
             m.insert("backgroundNoticeShown".into(), json!(self.background_notice_shown));
+            m.insert("claudeVerbs".into(), json!(self.claude_verbs));
             if let Some(on) = self.tab_groups { m.insert("tabGroups".into(), json!(on)); }
         if let Some(on) = self.question_composer { m.insert("questionComposer".into(), json!(on)); }
             if let Some(on) = self.sidebar_sections { m.insert("sidebarSections".into(), json!(on)); }
@@ -417,6 +421,7 @@ impl Settings {
             turn_diffs: v["showTurnDiffs"].as_bool().unwrap_or(false),
             wrap_code_blocks: v["wrapCodeBlocks"].as_bool().unwrap_or(false),
             scroll_to_bottom_on_submit: v["scrollToBottomOnSubmit"].as_bool().unwrap_or(d.scroll_to_bottom_on_submit),
+            claude_verbs: v["claudeVerbs"].as_bool().unwrap_or(d.claude_verbs),
             file_links: FileLinks::parse(v["fileLinks"].as_str()),
             new_navigation: new_navigation::NavigationSettings::from_json(&v["navigation"]),
         }

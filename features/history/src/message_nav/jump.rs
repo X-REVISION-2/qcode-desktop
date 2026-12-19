@@ -49,7 +49,11 @@ struct OpenDialog {
     session: String,
     active: Option<String>,
     restore_composer: bool,
+    intent: Intent,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Intent { Browse, FirstPrompt }
 
 #[derive(Default)]
 pub struct JumpState {
@@ -97,6 +101,15 @@ struct Row {
 
 /// Opens the dialog over the open session (`session.jumpToMessage`, disabled without one).
 pub fn open(host: &mut dyn MessageNavHost, tx: &mut Tx) -> bool {
+    open_for(host, tx, Intent::Browse)
+}
+
+/// Opens the existing history loader and jumps to the earliest prompt after it completes.
+pub fn first_prompt(host: &mut dyn MessageNavHost, tx: &mut Tx) -> bool {
+    open_for(host, tx, Intent::FirstPrompt)
+}
+
+fn open_for(host: &mut dyn MessageNavHost, tx: &mut Tx, intent: Intent) -> bool {
     let Some(sid) = host.displayed_session_id().or_else(|| host.active_session_id()).map(str::to_owned) else {
         return false;
     };
@@ -115,7 +128,7 @@ pub fn open(host: &mut dyn MessageNavHost, tx: &mut Tx) -> bool {
         j.search.focused = true;
     }
     host.on_overlay_opened(JUMP_OVERLAY_ID, return_focus);
-    step_jump(host, Event::Start(OpenDialog { session: sid, active: None, restore_composer: restore }), tx);
+    step_jump(host, Event::Start(OpenDialog { session: sid, active: None, restore_composer: restore, intent }), tx);
     let first = rows(host).first().map(|r| r.prompt.id.clone());
     host.jump_mut().set_active(first);
     true
@@ -150,6 +163,7 @@ fn leave(host: &mut dyn MessageNavHost, restore_focus: bool, restore_composer: b
 }
 
 fn step_jump(host: &mut dyn MessageNavHost, event: Event<OpenDialog>, tx: &mut Tx) {
+    let history_loaded = matches!(&event, Event::HistoryLoaded { .. });
     let effects = host.jump_mut().machine.step(event);
     for effect in effects {
         match effect {
@@ -167,6 +181,14 @@ fn step_jump(host: &mut dyn MessageNavHost, event: Event<OpenDialog>, tx: &mut T
             }
             // A read already on its way lands with an attempt the machine no longer takes.
             Effect::Cancel => {}
+        }
+    }
+    if history_loaded && matches!(&host.jump().machine, State::Ready { open, .. } if open.intent == Intent::FirstPrompt) {
+        if let Some(open) = host.jump_mut().machine.open_data_mut() {
+            open.intent = Intent::Browse;
+        }
+        if let Some(id) = prompts(host).into_iter().min_by(|a, b| a.created.cmp(&b.created).then(a.id.cmp(&b.id))).map(|p| p.id) {
+            choose(host, &id, tx);
         }
     }
 }

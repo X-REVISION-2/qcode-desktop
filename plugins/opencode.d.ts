@@ -1,4 +1,4 @@
-// OpenCode plugin contract 1.15: TypeScript ambient declarations for Psychoscript JS plugins.
+// OpenCode plugin contract 1.16: TypeScript ambient declarations for Psychoscript JS plugins.
 // Generated from crates/opencode-plugin-spec/contract.json by `cargo run -p opencode-plugin-spec -- --write`. Do not edit.
 // Type-check plugins with `tsc --noEmit -p plugins/tsconfig.json`.
 
@@ -9976,6 +9976,16 @@ interface ComposerService {
      * @since 1.14
      */
     SetModel(providerId: string, modelId: string, variant?: string): void;
+    /**
+     * The agent selected in the active session or draft composer.
+     * @since 1.16
+     */
+    Agent(): string | null;
+    /**
+     * Validates and applies a model, agent and explicit reasoning effort together to the active composer.
+     * @since 1.16
+     */
+    ApplyProfile(providerId: string, modelId: string, agent: string, variant?: string): boolean;
     /**
      * Whether the active composer can currently accept a quote card.
      * @since 1.14

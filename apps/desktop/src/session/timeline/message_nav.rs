@@ -198,6 +198,14 @@ impl Feature<App> for HistoryFeature {
             .bind_id(Bind::JumpToMessage.id())
             .when(|s| s.active_session_id().is_some()),
         );
+        // qcode extension using the official Jump to message history loader and cursor.
+        builder.add_command(
+            CommandEntry::<App>::new("session.jumpFirstPrompt", "Jump to first user prompt", crate::commands::order::MESSAGE_FIRST, |s, tx| {
+                jump::first_prompt(s, tx);
+            })
+            .section("session")
+            .when(|s| s.active_session_id().is_some()),
+        );
         // `use-session-commands.tsx:636-653`: offered over any open session.
         builder.add_command(
             CommandEntry::<App>::from_key(

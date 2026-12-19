@@ -506,6 +506,8 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     // The new-session page names its folder's branch (`NewSessionBranch`); an explicit draft on
     // screen always loads its branch, while passive Home/Inbox rows stay on `observe`.
     let draft_dir = matches!(*s.route, crate::Route::Draft(_)).then(|| s.draft_dir().to_owned());
+    // qcode's branch copy command uses this same scoped, asynchronous branch cache.
+    let active_dir = s.active_session_id().and_then(|id| s.session(id)).map(|i| i.directory.clone());
     // So does a Home row under the pointer, as Desktop syncs a row's location on hover.
     let hs = s.kernel.slots.get(&crate::home_search::HOME_SEARCH);
     let hovered = (s.route == crate::Route::Home)
@@ -521,9 +523,10 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     if s.tab_layout() != TabLayout::Inbox {
         rune::Tracked::untracked(&s.sidebar_inbox).tick_wake.set(TickWake::Idle);
         let archived = needs_archived(s) && load_archived(s, now, tx);
-        if draft_dir.is_none() && hovered.is_none() && revealed.is_empty() { return archived; }
+        if draft_dir.is_none() && active_dir.is_none() && hovered.is_none() && revealed.is_empty() { return archived; }
         let server = crate::servers::runtime::active(s).clone();
         s.sidebar_inbox.branches.enqueue_draft(&server, draft_dir);
+        s.sidebar_inbox.branches.enqueue_draft(&server, active_dir);
         s.sidebar_inbox.branches.observe(&server, hovered.into_iter().chain(revealed));
         let waker = (*s.waker).clone();
         return archived | s.sidebar_inbox.branches.poll(&server, &s.source, waker.as_ref(), now, tx);
@@ -567,6 +570,7 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     }
     let server = crate::servers::runtime::active(s).clone();
     s.sidebar_inbox.branches.enqueue_draft(&server, draft_dir);
+    s.sidebar_inbox.branches.enqueue_draft(&server, active_dir);
     s.sidebar_inbox.branches.observe(&server, dirs.into_iter().chain(hovered).chain(revealed));
     let waker = (*s.waker).clone();
     changed |= s.sidebar_inbox.branches.poll(&server, &s.source, waker.as_ref(), now, tx);

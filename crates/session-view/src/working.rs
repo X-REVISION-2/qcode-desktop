@@ -20,6 +20,7 @@ use std::collections::HashMap;
 
 mod fade;
 mod heading;
+mod verbs;
 pub use fade::{Fade, Fades};
 pub use heading::{STAGGER as HEADING_STAGGER, heading_row, heading_row_with, reasoning_heading};
 
@@ -169,6 +170,15 @@ fn words_of<S: TimelineHost>(s: &S, run: SessionRunState) -> &'static str {
         Some(LiveActivity::Preparing(words)) => words,
         activity => s.working_state().label.unwrap_or_else(|| activity.map_or(opencode_i18n::t!("session.timeline.status.working"), LiveActivity::words)),
     }
+}
+
+/// An English-only qcode label for active reasoning. The row or run key keeps it
+/// steady while the model streams; other languages keep their localized status.
+pub(crate) fn thinking_verb<S: TimelineHost>(s: &S, key: &str) -> &'static str {
+    if !s.claude_verbs() || opencode_i18n::locale().id() != "en" {
+        return LiveActivity::Thinking.words();
+    }
+    verbs::select(key)
 }
 
 /// Whether the running turn ends in thoughts (`message-timeline.tsx:495-500` `liveThought`): the

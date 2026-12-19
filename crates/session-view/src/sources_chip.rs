@@ -57,7 +57,7 @@ pub fn of(t: &Transcript, message: usize) -> Option<Chip> {
                 "websearch" => {
                     steps += 1;
                     if matches!(status, ToolStatus::Completed) {
-                        for url in results(tool_output(status, metadata).unwrap_or_default()) {
+                        for url in web_search_urls(tool_output(status, metadata).unwrap_or_default()) {
                             meet(&url);
                         }
                     }
@@ -90,7 +90,7 @@ pub(crate) fn hash_assistant_sources(a: &opencode_kit::model::Assistant, h: &mut
                 1u8.hash(h);
                 std::mem::discriminant(status).hash(h);
                 if matches!(status, ToolStatus::Completed) {
-                    for url in results(tool_output(status, metadata).unwrap_or_default()) {
+                    for url in web_search_urls(tool_output(status, metadata).unwrap_or_default()) {
                         page(&url).hash(h);
                     }
                 }
@@ -108,7 +108,7 @@ pub(crate) fn hash_assistant_sources(a: &opencode_kit::model::Assistant, h: &mut
 }
 
 /// The URLs of a search's `## [title](url)` result headings.
-fn results(text: &str) -> Vec<String> {
+pub fn web_search_urls(text: &str) -> Vec<String> {
     text.split('\n')
         .filter_map(|line| {
             if !line.starts_with("## [") || !line.ends_with(')') {

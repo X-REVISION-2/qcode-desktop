@@ -28,7 +28,7 @@ pub(super) fn composer_dock(s: &App, p: &Pal) -> El {
         opencode_i18n::locale().id(),
         session_view::style::dock_w().to_bits(),
         (touch, session_view::style::hover_none(), touch_server_ver),
-        (s.narrow(), s.layout.narrow.sm()),
+        (s.narrow(), s.layout.narrow.sm(), s.live()),
         session_view::scroller::device_scale().to_bits(),
         crate::keymap::overrides::version(),
         crate::speech::listening(s),
@@ -37,7 +37,7 @@ pub(super) fn composer_dock(s: &App, p: &Pal) -> El {
             crate::plugin_host::ui::tooltip::slot_version_any(s, &["pill:"]),
             crate::plugin_host::services::composer_state::ghost_version(s),
         ),
-        (session_ver, is_child),
+        (session_ver, is_child, crate::surfaces::knowledge::over_drop(s), crate::surfaces::knowledge::attachment_pending(s)),
         rune::Tracked::untracked(&s.composer),
     );
     rune::region_with("composer-dock", inputs, || {
@@ -89,10 +89,34 @@ pub(super) fn composer_dock(s: &App, p: &Pal) -> El {
 /// takes every other drop (`dropzone`).
 pub(super) fn composer(s: &App, p: &Pal) -> El {
     use crate::stories::editor;
-    editor::surface(s, editor::COMPOSER, session_view::composer::composer(s, p))
+    let composer = editor::surface(s, editor::COMPOSER, session_view::composer::composer(s, p))
         .on_drop_files(crate::dropzone::drop)
         .accepts_files(session_view::images::drag::is_own)
-        .on_drop_hover(crate::dropzone::hover)
+        .on_drop_hover(crate::dropzone::hover);
+    let hint = crate::surfaces::knowledge::over_drop(s).then(|| {
+        row().key("knowledge-drop-hint").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .center().radius(8.0).border(2.0, p.accent).fill(p.bg_base.alpha(0.96))
+            .a11y_hidden().inert()
+            .child(text("Drop to attach session Markdown").font(UI).color(p.text))
+    });
+    let pending = crate::surfaces::knowledge::attachment_pending(s).then(|| {
+        text("Preparing Markdown attachment…").font(UI_SMALL).color(p.muted).px(8.0).py(4.0)
+    });
+    crate::surfaces::knowledge::session_drop_target(
+        col().key("knowledge-drop-zone").w_full().max_w(s.composer_max_width()).items_center()
+            .children(pending).children((!s.live()).then(demo_strip)).child(composer).children(hint),
+    )
+}
+
+/// Fixture-backed conversations must be visibly marked where a prompt would be entered.
+fn demo_strip() -> El {
+    let yellow = rune::color::hex("#facc15").unwrap();
+    let stripes = || row().grow(1.0).min_w(0.0).h_full()
+        .children((0..16).map(|index| el().grow(1.0).h_full().fill(if index % 2 == 0 { Color::BLACK } else { yellow })));
+    row().key("demo-data").w_full().h(18.0).mb(3.0).center_y().radius(3.0).clip_soft(0.0).fill(yellow)
+        .child(stripes().a11y_hidden())
+        .child(text("DEMO DATA").font(UI_MED).color(Color::BLACK).px(10.0).fill(yellow))
+        .child(stripes().a11y_hidden())
 }
 
 /// The composer, keyed `{scope}-composer` when `scope` isn't empty (copies on one stage).
@@ -266,8 +290,15 @@ impl ComposerHost for App {
     fn composer_component(&self, name: &str, node: El) -> El {
         crate::stories::editor::part(self, name, node)
     }
+    fn composer_max_width(&self) -> f32 {
+        if matches!(*self.route, Route::Draft(_)) {
+            super::draft::COMPOSER_WIDTH
+        } else {
+            session_view::style::dock_w()
+        }
+    }
     fn composer_aura(&self, _p: &Pal) -> Option<El> {
-        let slot = crate::stories::editor::prompt_aura(self, self.composer_edit().focused);
+        let slot = crate::stories::editor::prompt_aura(self);
         crate::shell::chrome::aura::set_shown(slot.is_some());
         slot
     }

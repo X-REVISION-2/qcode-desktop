@@ -227,6 +227,11 @@ pub(super) fn turn_tail<S: TimelineHost>(s: &S, p: &Pal, t: &Transcript, row_key
     let separate_thinking = is_thinking && detail.placement(crate::detail::Category::Thinking) == crate::detail::Placement::Separate;
     let working = tail_state.status().is_some() && !separate_thinking;
     let words = crate::working::status(s, session, run);
+    let words = if is_thinking && words == LiveActivity::Thinking.words() {
+        crate::working::thinking_verb(s, run_key)
+    } else {
+        words
+    };
     let retry = match tail_state {
         TurnTailState::Live(LiveActivity::Retrying) => crate::run_state::open_retry(t, s.session_revert(session)).map(|r| retry_note(s, p, r)),
         _ => None,
@@ -269,8 +274,8 @@ pub(super) fn turn_tail<S: TimelineHost>(s: &S, p: &Pal, t: &Transcript, row_key
         hold: thought_hold.clone(),
         hint: thought_hint,
         label: match (!thought_open).then_some(lt.heading.as_deref()).flatten() {
-            Some(head) => format!("{} {head}", opencode_i18n::t!("ui.sessionTurn.status.thinking")),
-            None => opencode_i18n::t!("ui.sessionTurn.status.thinking").to_string(),
+            Some(head) => format!("{words} {head}"),
+            None => words.to_string(),
         },
     });
     let tail_fold = if thought_open {

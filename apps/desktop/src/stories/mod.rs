@@ -205,8 +205,8 @@ const ARRIVED: &str = "msg_zzzzstory0000";
 pub fn playground() -> Playground<App> {
     let mut pg = Playground::<App>::new()
         .bar(false)
-        // Desktop packages expose the editor. Headless captures can open any compiled story.
-        .enabled(cfg!(feature = "stories") || crate::headless())
+        // Models and the core UI stories are available in lightweight builds too.
+        .enabled(true)
         .scenes(|name| name.contains('/') || matches!(name, "home" | "session" | "settings"))
         .fresh(fresh)
         .keep(keep)
@@ -296,6 +296,7 @@ pub fn scenes() -> &'static [SceneEntry] {
 /// app and its stories.
 fn fresh(real: &App) -> App {
     let mut w = App::empty();
+    crate::model_playground::prepare_story(&mut w);
     w.load_fixture(FIXTURE);
     w.diag.knobs = real.diag.knobs.clone();
     *w.zoom = *real.zoom;
@@ -328,6 +329,7 @@ fn fresh(real: &App) -> App {
 
 /// What the stories tuned stays in the app.
 fn keep(stage: &App, real: &mut App) {
+    crate::model_playground::keep(stage, real, editor::current_story(stage));
     editor::keep(stage);
     real.diag.knobs = stage.diag.knobs.clone();
 }

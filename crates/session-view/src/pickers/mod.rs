@@ -226,7 +226,6 @@ pub struct Pickers {
 }
 
 fn wall_ms() -> i64 {
-    // session-view does not depend on opencode-platform; rune::time::SystemTime is wasm32-safe for model release age checks.
     #[allow(clippy::disallowed_methods)]
     rune::time::SystemTime::now().duration_since(rune::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
@@ -349,17 +348,15 @@ impl Pickers {
     }
 
     pub fn load_models(&mut self, models: &Value) {
-        let now = wall_ms();
         let s = |v: &Value, key: &str| v[key].as_str().unwrap_or("").to_owned();
         let listed: Vec<&Value> = models.as_array().into_iter().flatten()
-            .filter(|v| v["enabled"].as_bool().unwrap_or(true) && v["status"].as_str() != Some("deprecated")).collect();
-        let shown = shown_models(&listed, now);
+            .filter(|v| v["status"].as_str() != Some("deprecated")).collect();
         let names = self.providers.clone();
         self.models = listed.iter().map(|v| {
             let (id, provider) = (s(v, "id"), s(v, "providerID"));
             let key = format!("{provider}:{id}");
             let name = s(v, "name");
-            Model { speed: speed::parse(&v["experimental"]["speed"]), hidden: !shown.contains(&key), free: is_free(v), latest: name.contains("(latest)"), inputs: inputs(v), tools: v["capabilities"]["tools"].as_bool().unwrap_or(false),
+            Model { speed: speed::parse(&v["experimental"]["speed"]), hidden: false, free: is_free(v), latest: name.contains("(latest)"), inputs: inputs(v), tools: v["capabilities"]["tools"].as_bool().unwrap_or(false),
                 key, id, group: names.get(&provider).cloned().unwrap_or_else(|| provider.clone()), provider, name: name.replace("(latest)", "").trim().to_owned(),
                 variants: v["variants"].as_array().into_iter().flatten().filter_map(|x| x["id"].as_str().or(x.as_str())).map(str::to_owned).collect() }
         }).collect();
@@ -458,8 +455,7 @@ impl Pickers {
         self.staged.insert(key.to_owned(), effort.to_owned());
     }
 
-    /// Whether the model is listed: as Manage models set it, else as Desktop lists it by default
-    /// (`models.tsx:128-140`).
+    /// Models are visible by default, unless explicitly hidden in Manage models.
     pub fn visible(&self, m: &Model) -> bool {
         self.prefs.visibility(&m.key).unwrap_or(!m.hidden)
     }
@@ -497,28 +493,4 @@ fn inputs(m: &Value) -> Vec<String> {
 /// OpenCode's models that cost nothing (Desktop's `isFreeModel`): the untiered cost's input is 0.
 fn is_free(m: &Value) -> bool {
     m["providerID"] == "opencode" && m["cost"].as_array().and_then(|c| c.iter().find(|c| c.get("tier").is_none()).or(c.first())).is_none_or(|c| c["input"].as_f64() == Some(0.0))
-}
-
-/// Desktop's default model list (`models.tsx:128-140` `visible`): each provider's newest model
-/// in a family released in the last six months, OpenCode's free models, and models with no
-/// release date. A search finds the rest. `time.released` 0 is no date
-/// (`global-sync/utils.ts:122`), so a configured model the server knows no date for stays listed.
-fn shown_models(models: &[&Value], now_ms: i64) -> HashSet<String> {
-    const SIX_MONTHS: f64 = 6.0 * 30.436875 * 24.0 * 3600.0 * 1000.0;
-    let key = |m: &Value| format!("{}:{}", m["providerID"].as_str().unwrap_or(""), m["id"].as_str().unwrap_or(""));
-    let free = |m: &Value| is_free(m);
-    let mut out = HashSet::new();
-    let mut newest: HashMap<String, (i64, String)> = HashMap::new();
-    for m in models {
-        let Some(released) = m["time"]["released"].as_f64().filter(|r| *r != 0.0) else { out.insert(key(m)); continue };
-        if free(m) { out.insert(key(m)); }
-        if (now_ms as f64 - released).abs() >= SIX_MONTHS { continue; }
-        let family = format!("{}/{}/{}", m["providerID"].as_str().unwrap_or(""), m["family"].as_str().unwrap_or(""), free(m));
-        // A tie keeps the first listed.
-        if newest.get(&family).is_none_or(|(t, _)| released as i64 > *t) {
-            newest.insert(family, (released as i64, key(m)));
-        }
-    }
-    out.extend(newest.into_values().map(|(_, k)| k));
-    out
 }

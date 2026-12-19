@@ -259,11 +259,25 @@ fn has_sidebar(s: &App) -> bool {
 
 /// Registers core shell, navigation, tab, zoom, and window commands into `b`.
 pub fn register_shell_commands(b: &mut KernelBuilder<App>) {
+    b.add_command(
+        CommandEntry::<App>::new("skill.editor", "Skill editor", order::SKILL_EDITOR, crate::surfaces::skill_editor::open)
+            .slash("skill-editor")
+            .section("general")
+            .when(crate::surfaces::skill_editor::available),
+    );
     // `session.new` has no keybind of its own; it runs `tab.new` (`use-session-commands.tsx:446-451`).
     b.add_command(
         CommandEntry::<App>::from_key("session.new", opencode_i18n::key!("command.session.new"), order::NEW, |s, tx| s.new_session(tx))
             .slash("new")
             .section("session"),
+    );
+    b.add_command(
+        CommandEntry::<App>::from_key("session.import", opencode_i18n::key!("command.session.import"), order::IMPORT, |s, tx| {
+            let directory = s.composer_directory();
+            if !directory.is_empty() { s.import_session(&directory, tx); }
+        })
+        .slash("import")
+        .section("session"),
     );
     // `titlebar.tsx:428-434`: hidden from the palette; its key and Settings keep it.
     b.add_command(
@@ -271,6 +285,25 @@ pub fn register_shell_commands(b: &mut KernelBuilder<App>) {
             .bind_id(Bind::Home.id())
             .hidden(),
     );
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        b.add_command(
+            CommandEntry::<App>::from_key(
+                "knowledge.open",
+                opencode_i18n::key!("knowledge.open"),
+                order::KNOWLEDGE,
+                crate::surfaces::knowledge::open,
+            )
+            .slash("knowledge")
+            .section("view"),
+        );
+        b.add_command(CommandEntry::<App>::from_key(
+            "knowledge.save",
+            opencode_i18n::key!("knowledge.saveSelection"),
+            order::KNOWLEDGE_SAVE,
+            crate::surfaces::knowledge::save_selection,
+        ));
+    }
     // `titlebar.tsx:148-160`.
     b.add_command(
         CommandEntry::<App>::from_key("back", opencode_i18n::key!("common.goBack"), order::BACK, |s, tx| {

@@ -145,6 +145,24 @@ impl SessionMenuHost for App {
         Some((title, project))
     }
 
+    fn session_resume_command(&self, server: &ServerKey, id: &str) -> Option<String> {
+        if !cfg!(any(target_os = "macos", target_os = "linux")) {
+            return None;
+        }
+        if !server.is_sidecar() || *server != self.active_server() {
+            return None;
+        }
+        if !crate::servers::sidecar::qcode_resume_available(self.live_server()?) {
+            return None;
+        }
+        let directory = &self.session(id)?.directory;
+        if id.is_empty() || !std::path::Path::new(directory).is_absolute() {
+            return None;
+        }
+        let quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
+        Some(format!("qcode --session {} {}", quote(id), quote(directory)))
+    }
+
     fn with_server(&mut self, server: &ServerKey, f: &mut dyn FnMut(&mut dyn SessionMenuHost)) -> bool {
         crate::servers::runtime::with_server(self, server, |s| f(s)).is_some()
     }
@@ -449,6 +467,7 @@ impl Feature<App> for SessionMenuFeature {
     }
 
     fn register(&self, builder: &mut KernelBuilder<App>) {
+        copy_actions::register(builder);
         builder.register_slot(&MENUS);
         builder.add_command(
             CommandEntry::<App>::from_key(
@@ -520,6 +539,22 @@ impl Feature<App> for SessionMenuFeature {
             )
             .section("session")
             .when(|s| s.active_session_id().is_some()),
+        );
+        builder.add_command(
+            CommandEntry::<App>::new(
+                "session.copyResumeCommand",
+                "Copy resume command",
+                crate::commands::order::COPY_RESUME,
+                |s, tx| {
+                    let Some(id) = s.active_session_id().map(str::to_owned) else { return };
+                    let server = crate::servers::runtime::active(s).clone();
+                    copy::run(s, &server, &id, copy::COPY_RESUME, tx);
+                },
+            )
+            .section("session")
+            .when(|s| s.active_session_id().is_some_and(|id| {
+                s.session_resume_command(crate::servers::runtime::active(s), id).is_some()
+            })),
         );
         // Archive session (`use-session-commands.tsx` `session.archive`, opencode#65428): the open root
         // session; its tab closes, as archiving it from the sidebar does. It toggles, so the one
@@ -624,4 +659,80 @@ impl Feature<App> for SessionMenuFeature {
             )
             .after("session_menu.poll_rename");
     }
+}
+
+mod copy_actions {
+// qcode palette extensions to the official session copy actions
+// (`packages/app/src/session/commands/use-session-commands.tsx`,
+// `packages/app/src/session/session-copy-menu.tsx`).
+
+use opencode_kernel::{CommandEntry, KernelBuilder};
+use opencode_kit::model::{Message, Part};
+use rune::Tx;
+
+use crate::pickers::PickerHost as _;
+use crate::App;
+
+#[derive(Clone, Copy)]
+enum Copy { Prompt, Model, Title, Directory, Branch, Response }
+
+fn value(s: &App, what: Copy) -> Option<String> {
+    let id = s.active_session_id()?;
+    let session = s.session(id)?;
+    let result = match what {
+        Copy::Title => (!crate::session_menu::copy::is_fallback_title(&session.title)).then(|| session.title.clone()),
+        Copy::Directory => Some(session.directory.clone()),
+        Copy::Branch => s.sidebar_inbox.branches.get(crate::servers::runtime::active(s), &session.directory).map(str::to_owned),
+        Copy::Model => {
+            let model = s.selection().model;
+            (!model.provider.is_empty() && !model.id.is_empty()).then(|| format!("{}/{}", model.provider, model.id))
+        }
+        Copy::Prompt => {
+            let transcript = s.transcripts.get(id)?;
+            let visible = crate::message_nav::prompt_ids(s, id);
+            transcript.messages.iter().rev().find_map(|m| match m {
+                Message::User { id, text } if visible.contains(id) => Some(text.clone()),
+                _ => None,
+            })
+        }
+        Copy::Response => {
+            let transcript = s.transcripts.get(id)?;
+            // The timeline's latest-copy affordance treats queued work as a running turn. For
+            // this palette action, select from delivered history, like the TUI, so queued work
+            // does not hide the completed response to the latest delivered prompt.
+            let messages = &transcript.messages[..transcript.visible_len(session.revert.as_deref())];
+            let index = messages.iter().rposition(|m| matches!(m, Message::Assistant(_)))?;
+            let visible = crate::message_nav::prompt_ids(s, id);
+            let last_prompt = messages.iter().rposition(|m| matches!(m, Message::User { id, .. } if visible.contains(id)))?;
+            if index <= last_prompt { return None; }
+            let Message::Assistant(reply) = &messages[index] else { return None };
+            if reply.completed.is_none() { return None; }
+            Some(reply.parts.iter().filter_map(|p| match p { Part::Text { text } => Some(text.as_str()), _ => None }).collect::<Vec<_>>().join("\n\n").trim().to_owned())
+        }
+    }?;
+    (!result.trim().is_empty()).then_some(result)
+}
+
+fn copy(s: &mut App, what: Copy, tx: &mut Tx) {
+    if let Some(text) = value(s, what) {
+        tx.copy(text);
+        crate::status_toast::say(s, "Copied to clipboard", "");
+    }
+}
+
+pub(super) fn register(b: &mut KernelBuilder<App>) {
+    use crate::commands::order;
+    b.add_command(CommandEntry::new("session.copyLastPrompt", "Copy last user prompt", order::COPY_PROMPT, |s, tx| copy(s, Copy::Prompt, tx)).section("session").when(|s| value(s, Copy::Prompt).is_some()));
+    b.add_command(CommandEntry::new("session.copySelectedModel", "Copy selected model for next prompt", order::COPY_MODEL, |s, tx| copy(s, Copy::Model, tx)).section("session").when(|s| value(s, Copy::Model).is_some()));
+    b.add_command(CommandEntry::new("session.copyTitle", "Copy session title", order::COPY_TITLE, |s, tx| copy(s, Copy::Title, tx)).section("session").when(|s| value(s, Copy::Title).is_some()));
+    b.add_command(CommandEntry::new("session.copyDirectory", "Copy session directory", order::COPY_DIRECTORY, |s, tx| copy(s, Copy::Directory, tx)).section("session").titled(|s| {
+        let key = crate::servers::runtime::active(s);
+        let own = crate::servers::runtime::own_server();
+        let local = key.is_sidecar() || crate::servers::runtime::listed().iter().find(|entry| &entry.key == key).is_some_and(|entry| entry.conn.local(own.as_ref().map(|s| s.base.as_str())));
+        opencode_kernel::CommandTitle::Static(if local { "Copy session directory" } else { "Copy remote session directory" })
+    }).when(|s| value(s, Copy::Directory).is_some()));
+    b.add_command(CommandEntry::new("session.copyBranch", "Copy current Git branch", order::COPY_BRANCH, |s, tx| copy(s, Copy::Branch, tx)).section("session").when(|s| value(s, Copy::Branch).is_some()));
+    b.add_command(CommandEntry::new("session.copyLastResponse", "Copy last assistant response", order::COPY_RESPONSE, |s, tx| copy(s, Copy::Response, tx)).section("session").when(|s| value(s, Copy::Response).is_some()));
+}
+
 }

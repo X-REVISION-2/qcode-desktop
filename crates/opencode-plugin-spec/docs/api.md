@@ -1,4 +1,4 @@
-# OpenCode plugin API reference (contract 1.15)
+# OpenCode plugin API reference (contract 1.16)
 
 > Generated from crates/opencode-plugin-spec/contract.json by `cargo run -p opencode-plugin-spec -- --write`. Do not edit. For a walkthrough, read [Writing a plugin](writing-a-plugin.md).
 
@@ -6,7 +6,7 @@ Contents: [Versioning](#versioning) · [Modules and globals](#modules-and-global
 
 ## Versioning
 
-Contract versions are `MAJOR.MINOR`. This is contract `1.15`.
+Contract versions are `MAJOR.MINOR`. This is contract `1.16`.
 
 - A plugin names the contract it targets in plugin.toml: `contract = "1.0"`.
 - Minor versions (1.1, 1.2, …) only add: new optional properties on `ui.*` nodes and specs, new semantic tokens (each with a 1.0 fallback token), new services, methods, signals, contribution kinds and enum values. A plugin that targets 1.0 runs unchanged on every 1.x host.
@@ -510,6 +510,8 @@ The active session's or draft's composer. Halves: window.
 | `.InsertText` | `(text: string) => void` | Inserts text at the current caret in the active composer. Since 1.14. |
 | `.Focus` | `() => void` | Focuses the active composer input. Since 1.14. |
 | `.SetModel` | `(providerId: string, modelId: string, variant?: string) => void` | Switches the active composer's selected model and optional variant. Since 1.14. |
+| `.Agent` | `() => string \| null` | The agent selected in the active session or draft composer. Since 1.16. |
+| `.ApplyProfile` | `(providerId: string, modelId: string, agent: string, variant?: string) => boolean` | Validates and applies a model, agent and explicit reasoning effort together to the active composer. Since 1.16. |
 | `.Quotable` | `() => boolean` | Whether the active composer can currently accept a quote card. Since 1.14. |
 | `.AttachQuote` | `(spec: ComposerQuoteSpec) => void` | Attaches a quote card to the active composer. Since 1.14. |
 | `.TextChanged` | `Signal<[string]>` | Fires with the new text when the active composer's text changes. Since 1.14. |

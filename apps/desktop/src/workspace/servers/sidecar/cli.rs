@@ -110,6 +110,9 @@ pub(super) fn resolve_fast(env: &BTreeMap<String, String>, isolated: bool) -> Op
             "src/index.ts".into(),
         ]);
     }
+    if let Some(command) = qcode_command(env, isolated) {
+        return Some(command);
+    }
     if let Some(bundled) = find_bundled_cli(isolated) {
         return Some(vec![bundled.to_string_lossy().into_owned()]);
     }
@@ -141,10 +144,6 @@ fn executable_name() -> &'static str {
 
 fn dev_executable_name() -> &'static str {
     if cfg!(windows) { "opencode-cli-dev.exe" } else { "opencode-cli-dev" }
-}
-
-fn cli_binary_name() -> &'static str {
-    if cfg!(windows) { "opencode.exe" } else { "opencode" }
 }
 
 fn current_arch() -> &'static str {
@@ -253,6 +252,10 @@ fn resolve_uncached(env: &BTreeMap<String, String>, isolated: bool) -> Result<Re
             staged_binary: None,
             bundled: true,
         });
+    }
+
+    if let Some(command) = qcode_command(env, isolated) {
+        return Ok(ResolvedCli { version: None, command, staged_binary: None, bundled: false });
     }
 
     // 2. Bundled opencode-cli shipped alongside this app (desktop-cli.ts:74-86).
@@ -391,13 +394,13 @@ fn stage_cli(source: &Path, version: &str) -> Result<PathBuf, String> {
 fn find_system_or_official_cli(env: &BTreeMap<String, String>) -> Option<Vec<String>> {
     // 1. Search PATH (using the login-shell PATH loaded on Unix).
     if let Some(path_var) = env.get("PATH").or_else(|| env.get("Path"))
-        && let Some(cmd) = search_path(path_var)
+        && let Some(cmd) = search_path(path_var, "opencode")
     {
         return Some(cmd);
     }
 
     // 2. Standard user install locations.
-    let bin_name = cli_binary_name();
+    let bin_name = if cfg!(windows) { "opencode.exe" } else { "opencode" };
     let mut candidates = Vec::new();
     if let Some(home) = rune::dirs::home_from(|k| std::env::var_os(k)) {
         candidates.push(home.join(".opencode").join("bin").join(bin_name));
@@ -427,18 +430,33 @@ fn find_system_or_official_cli(env: &BTreeMap<String, String>) -> Option<Vec<Str
     find_official_app_cli().map(|p| command_for_path(&p))
 }
 
-fn search_path(path_var: &str) -> Option<Vec<String>> {
+// npm qcode builds use the local channel (opencode/packaging/qcode/build.mjs).
+pub(super) fn qcode_command(env: &BTreeMap<String, String>, isolated: bool) -> Option<Vec<String>> {
+    if isolated || (!packaged() && (
+        env.get("OPENCODE_DESKTOP_REUSE_SERVER").is_some_and(|v| v == "1") ||
+        env.get("OPENCODE_DESKTOP_CLI_DEV").is_some_and(|v| !v.is_empty())
+    )) {
+        return None;
+    }
+    env.get("PATH").or_else(|| env.get("Path")).and_then(|path| search_path(path, "qcode"))
+}
+
+fn search_path(path_var: &str, name: &str) -> Option<Vec<String>> {
+    #[cfg(windows)]
+    let binary = format!("{name}.exe");
+    #[cfg(not(windows))]
+    let binary = name;
     #[cfg(windows)]
     let mut fallback_cmd: Option<PathBuf> = None;
     for dir in std::env::split_paths(path_var) {
-        let exe = dir.join(cli_binary_name());
+        let exe = dir.join(&binary);
         if exe.is_file() {
             return Some(command_for_path(&exe));
         }
         #[cfg(windows)]
         if fallback_cmd.is_none() {
-            for ext in ["opencode.cmd", "opencode.bat"] {
-                let candidate = dir.join(ext);
+            for ext in ["cmd", "bat"] {
+                let candidate = dir.join(format!("{name}.{ext}"));
                 if candidate.is_file() {
                     fallback_cmd = Some(candidate);
                     break;

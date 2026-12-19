@@ -11,6 +11,7 @@ use crate::transcript_index::{Index, Source};
 /// Pipeline state owned by an open Find session; dropped structurally when Find closes.
 pub struct OpenFind {
     pub session: String,
+    pub sensitive: bool,
     pub active: usize,
     /// The open session's transcript as last checked, and its shape.
     pub(crate) checked: Option<(CopyKey, u64)>,
@@ -31,6 +32,7 @@ impl OpenFind {
     pub(crate) fn new(session: String) -> Self {
         Self {
             session,
+            sensitive: false,
             active: 0,
             checked: None,
             copying: Copying::Idle,

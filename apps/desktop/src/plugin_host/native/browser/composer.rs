@@ -156,6 +156,50 @@ pub fn composer(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> 
         })?;
         Ok(Val::UNDEFINED)
     });
+    method(ctx, obj, "Agent", |ctx, _| {
+        cx::read(Dep::Composer);
+        let agent = with_app("Composer.Agent", |app| {
+            use crate::pickers::PickerHost as _;
+            Ok(composer_editable(app).then(|| app.selection().agent))
+        })?;
+        Ok(opt_str_val(ctx, agent.as_deref()))
+    });
+    method(ctx, obj, "ApplyProfile", |ctx, args| {
+        let provider = arg_str(ctx, args, 0)?;
+        let id = arg_str(ctx, args, 1)?;
+        let agent = arg_str(ctx, args, 2)?;
+        let variant = arg_opt_str(ctx, args, 3)?.filter(|value| value != "default").unwrap_or_default();
+        let applied = with_app("Composer.ApplyProfile", |app| {
+            use crate::pickers::PickerHost as _;
+            let pickers = app.pickers();
+            if !composer_editable(app) || !pickers.agents.contains(&agent) || !pickers.models.iter().any(|model| {
+                model.provider == provider && model.id == id && (variant.is_empty() || model.variants.contains(&variant))
+            }) {
+                return Ok(false);
+            }
+            let scope = app.picker_scope();
+            app.later(Box::new(move |s: &mut App, tx: &mut Tx| {
+                use crate::pickers::{Effort, PickerHost as _, Selection};
+                if !composer_editable(s) || s.picker_scope() != scope {
+                    return;
+                }
+                tx.instant();
+                let key = format!("{provider}:{id}");
+                let selection = Selection {
+                    model: opencode_kit::model::ModelRef { provider, id, variant },
+                    agent,
+                    effort: Effort::Chosen,
+                };
+                let draft = s.picker_draft();
+                s.composer_ext.pickers.prefs.picked(&key);
+                s.composer_ext.pickers.pick(scope.clone(), selection, draft);
+                crate::pickers::saved::save(s, &scope);
+                crate::plugin_host::bump();
+            }));
+            Ok(true)
+        })?;
+        Ok(Val::bool(applied))
+    });
     method(ctx, obj, "SetModel", |ctx, args| {
         let provider_id = arg_str(ctx, args, 0)?;
         let model_id = arg_str(ctx, args, 1)?;

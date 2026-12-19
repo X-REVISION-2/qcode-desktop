@@ -1,0 +1,7 @@
+#:schema ../plugin.schema.json
+id = "qcode-workspace"
+name = "Qcode workspace tools"
+version = "1.0.0"
+contract = "1.16"
+description = "Session controls, prompt library, task profiles, verification, conversation search and workspace diagnostics"
+entry = "init.js"

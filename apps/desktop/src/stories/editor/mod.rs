@@ -106,6 +106,10 @@ pub(super) fn story(s: &mut App, story: &'static str, variant: &'static str) {
     editor.revision = Some(model::revision());
 }
 
+pub(super) fn current_story(s: &App) -> Option<(&'static str, &'static str)> {
+    state(s).story
+}
+
 pub(super) fn keep(stage: &App) {
     let editor = state(stage);
     if matches!(editor.mode, Mode::Input(_)) {

@@ -359,7 +359,7 @@ fn actions(s: &App, p: &Pal, home: bool, new: impl Fn() -> El) -> Vec<El> {
             .matched(super::titlebar::NAV_AUTOMATIONS).matched_crop().motion(GLIDE)
             .on_press_tx(|s: &mut App, tx: &mut Tx| crate::automations::toggle(s, tx))
     };
-    let mut out = Vec::with_capacity(5);
+    let mut out = Vec::with_capacity(6);
     if s.nav_surface() == crate::tabs::actions::NavSurface::ProjectTree {
         out.extend([new(), home_row(), search(), automations(), settings()]);
     } else if s.settings.navigation_prototype() {
@@ -377,6 +377,12 @@ fn actions(s: &App, p: &Pal, home: bool, new: impl Fn() -> El) -> Vec<El> {
         out.push(search());
         out.push(automations());
         out.push(new());
+    }
+    if !cfg!(target_arch = "wasm32") {
+        let position = out.iter().position(|item| item.key_ref() == Some("vertical-tabs-automations")).map_or(out.len(), |i| i + 1);
+        out.insert(position, action_row(p, "sidebar-knowledge-tab", &ic::BRANCH, t!("knowledge.title"), vec![], crate::surfaces::knowledge::active(s))
+            .matched(super::titlebar::NAV_KNOWLEDGE).matched_crop().motion(GLIDE)
+            .on_press_tx(crate::surfaces::knowledge::open));
     }
     out.into_iter().map(|node| {
         let id = match node.key_ref().unwrap_or("") {

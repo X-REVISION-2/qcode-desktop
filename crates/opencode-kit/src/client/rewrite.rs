@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::{Map, Value, json};
 
-use super::{Prompt, Server, list, message_id};
+use super::{PathAttachment, Prompt, Server, list, message_id};
 use crate::wire_error::WireError;
 
 /// How far a rewrite got (`MutationProgress` and the `mutation.*` events).
@@ -297,7 +297,8 @@ fn copy(payload: &Value) -> Value {
 }
 
 fn file_input(file: &Value, mention: Option<Value>) -> Value {
-    let mut v = json!({ "uri": stored_uri(file) });
+    let mut v = PathAttachment::from_knowledge_file(file)
+        .map_or_else(|| json!({ "uri": stored_uri(file) }), |snapshot| snapshot.knowledge_input());
     // Prod uses `Schema.optionalKey` for `name`, rejecting explicit `null` with HTTP 400.
     if !file["name"].is_null() {
         v["name"] = file["name"].clone();
@@ -385,7 +386,8 @@ pub fn edited_admission(_session: &str, payload: &Value, prompt: &Prompt) -> Val
     let typed = listed(&request, "files");
     let files: Vec<Value> = listed(payload, "files")
         .iter()
-        .filter(|f| !is_composer_file(f) && mentioned(f) && !typed.iter().any(|t| t["uri"] == stored_uri(f).as_str()))
+        .filter(|f| !is_composer_file(f) && f["source"]["uri"].as_str().is_none_or(|uri| !uri.starts_with("qcode-knowledge:"))
+            && mentioned(f) && !typed.iter().any(|t| t["uri"] == stored_uri(f).as_str()))
         .map(|f| file_input(f, mention(&f["mention"])))
         .chain(typed.iter().map(|f| {
             let mut v = json!({ "uri": f["uri"] });
@@ -395,6 +397,9 @@ pub fn edited_admission(_session: &str, payload: &Value, prompt: &Prompt) -> Val
             if !f["mention"].is_null() {
                 v["mention"] = f["mention"].clone();
             }
+            if !f["source"].is_null() {
+                v["source"] = f["source"].clone();
+            }
             v
         }))
         .collect();
@@ -403,7 +408,7 @@ pub fn edited_admission(_session: &str, payload: &Value, prompt: &Prompt) -> Val
     // text, the edit owns them and the comments go.
     metadata.insert("comments".into(), if notes.is_empty() { json!([]) } else { payload["metadata"]["comments"].clone() });
     metadata.insert("displayText".into(), text.clone().into());
-    metadata.insert("attachments".into(), prompt.attachments.iter().map(|a| json!({ "name": a.name, "mime": a.mime, "path": a.path })).collect());
+    metadata.insert("attachments".into(), prompt.attachments.iter().filter(|a| !a.is_knowledge_snapshot()).map(|a| json!({ "name": a.name, "mime": a.mime, "path": a.path })).collect());
     // `sessionID` is passed in the URL path only (`packages/protocol/src/groups/session.ts`).
     json!({
         "text": format!("{}{notes}", request["text"].as_str().unwrap_or_default()),

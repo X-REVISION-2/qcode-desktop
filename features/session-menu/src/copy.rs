@@ -11,6 +11,7 @@ use crate::Line;
 pub const COPY_ID: &str = "copy:id";
 pub const COPY_TITLE: &str = "copy:title";
 pub const COPY_PROJECT_ID: &str = "copy:project-id";
+pub const COPY_RESUME: &str = "copy:resume";
 
 /// Recognizes missing and historical timestamped root/child fallback titles
 /// (`packages/util/src/session-title-fallback.ts:3,24`):
@@ -56,6 +57,10 @@ pub fn submenu(host: &dyn SessionMenuHost, server: &ServerKey, id: &str) -> Opti
     if !project_id.is_empty() {
         sub = sub.item(popup::Item::new(COPY_PROJECT_ID, opencode_i18n::t!("session.copy.projectID")));
     }
+    // qcode extension to the official session-copy-menu.tsx actions.
+    if host.session_resume_command(server, id).is_some() {
+        sub = sub.item(popup::Item::new(COPY_RESUME, "Copy resume command"));
+    }
     Some(Line::Sub {
         id: "copy-menu".into(),
         title: opencode_i18n::t!("session.copy").into(),
@@ -67,6 +72,13 @@ pub fn submenu(host: &dyn SessionMenuHost, server: &ServerKey, id: &str) -> Opti
 /// since the row snapshot stay current (`session-copy-menu.tsx:17-21`).
 pub fn run(host: &mut dyn SessionMenuHost, server: &ServerKey, id: &str, item: &str, tx: &mut Tx) -> bool {
     match item {
+        COPY_RESUME => {
+            if let Some(command) = host.session_resume_command(server, id) {
+                tx.copy(command);
+                host.toast_succeed("Resume command copied", "");
+            }
+            true
+        }
         COPY_ID => {
             tx.copy(id.to_owned());
             true

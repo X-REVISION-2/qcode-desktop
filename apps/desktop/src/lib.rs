@@ -239,6 +239,7 @@ pub(crate) fn rune_app(spec: AppSpec<App>) -> rune::App<App> {
             // and non-eligible Windows adapters).
             .resize_sync(rune::ResizeSync::On)
             .playground(stories::playground())
+            .on_key_capture(model_playground::models_key)
             .on_ime(|s, ime, _| s.panels_ime(ime))
             // On platforms without native pop-up menus (Linux), render Rune's text-field,
             // selection, link, and pop-up menus with the app's themed drawn popup menu.

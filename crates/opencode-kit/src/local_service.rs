@@ -212,9 +212,14 @@ pub fn discover_local_server(default: &Server) -> Server {
 /// it tried that (the caller needn't try again). `registered_up`: what a caller that has just
 /// tried the registered service's address found ([`registered`]).
 pub fn discover_local_reach(default: &Server, registered_up: Option<bool>) -> (Server, Option<bool>) {
+    discover_local_reach_from(default, read_local_service(), registered_up)
+}
+
+/// Resolves a local server using the registration selected by the caller.
+pub fn discover_local_reach_from(default: &Server, service: Option<LocalService>, registered_up: Option<bool>) -> (Server, Option<bool>) {
     #[cfg(target_arch = "wasm32")]
     {
-        let _ = registered_up;
+        let _ = (service, registered_up);
         return (default.clone(), None);
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -222,7 +227,7 @@ pub fn discover_local_reach(default: &Server, registered_up: Option<bool>) -> (S
         // Public standalone discovery API; opencode-kit has no app config.rs layer.
         #[allow(clippy::disallowed_methods)]
         let explicit_env_url = std::env::var("OPENCODE_SERVER_URL").ok().is_some_and(|v| !v.trim().is_empty());
-        discover_with_service(default, explicit_env_url, read_local_service(), registered_up)
+        discover_with_service(default, explicit_env_url, service, registered_up)
     }
 }
 

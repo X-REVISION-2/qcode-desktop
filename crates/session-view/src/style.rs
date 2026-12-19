@@ -113,7 +113,8 @@ pub(crate) fn reasoning_in_row<S: TimelineHost>(s: &S, p: &Pal, key: &str, row_k
     let closing = crate::disclosure::is_shutting(s, key);
     // `hideDetails={props.parts.every((part) => !part.text.trim())}` (`thought.tsx:50`).
     let has_details = parts.iter().any(|part| !part.body.trim().is_empty());
-    let title = if streaming { crate::working::shimmer(s, p, opencode_i18n::t!("ui.sessionTurn.status.thinking"), UI) } else { text(opencode_i18n::t!("ui.message.thought")).font(UI).color(p.muted) };
+    let verb = crate::working::thinking_verb(s, key);
+    let title = if streaming { crate::working::shimmer(s, p, verb, UI) } else { text(opencode_i18n::t!("ui.message.thought")).font(UI).color(p.muted) };
     // While streaming, extract the latest completed thought summary heading from the active
     // thoughts (`message-content.tsx:917`, `reasoningHeading`), shown beside "Thinking" while
     // shut (`streaming && !open`) and kept primed while open or before the first heading arrives.
@@ -124,8 +125,8 @@ pub(crate) fn reasoning_in_row<S: TimelineHost>(s: &S, p: &Pal, key: &str, row_k
     let heading = (!open).then_some(latest_heading).flatten();
     let duration = (!streaming).then_some(secs).flatten().map(|secs| crate::turns::elapsed(secs * 1000));
     let label = match (streaming, heading.as_deref(), duration.as_deref()) {
-        (true, Some(head), _) => format!("{} {head}", opencode_i18n::t!("ui.sessionTurn.status.thinking")),
-        (true, None, _) => opencode_i18n::t!("ui.sessionTurn.status.thinking").to_string(),
+        (true, Some(head), _) => format!("{verb} {head}"),
+        (true, None, _) => verb.to_string(),
         (false, _, Some(took)) => format!("{} {took}", opencode_i18n::t!("ui.message.thought")),
         (false, _, None) => opencode_i18n::t!("ui.message.thought").to_string(),
     };

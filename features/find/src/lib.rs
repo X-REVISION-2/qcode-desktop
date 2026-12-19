@@ -311,6 +311,20 @@ pub fn typed(s: &mut dyn FindHost, tx: &mut Tx) {
     seek_active(s, tx);
 }
 
+/// Switch case matching for this open Find only; discard any in-flight results for the old mode.
+pub fn toggle_case(s: &mut dyn FindHost, tx: &mut Tx) {
+    let f = s.find_mut();
+    f.matcher.cancel();
+    if let Some(open) = f.open_mut() {
+        open.sensitive = !open.sensitive;
+        open.matching = scan::Matching::Idle;
+        retire(std::mem::take(&mut open.answer));
+    }
+    drop(f.state.step(Event::QueryChanged));
+    sync_index(s);
+    seek_active(s, tx);
+}
+
 /// Polls Find's background index/match workers, older-page target reads, and incremental row copy.
 pub fn poll(s: &mut dyn FindHost, tx: &mut Tx) -> bool {
     let landed = scan::land(s, tx);

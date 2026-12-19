@@ -68,11 +68,15 @@ pub(super) fn column(s: &App, p: &Pal, selected: Option<&model::Project>, wide: 
     c.mt(56.0).pt(52.0).sticky_top(56.0).child(utility(p, true).mt(16.0).mb(32.0))
 }
 
-/// `HomeUtilityNav`: Automations, Settings and Help. Under the projects (`lg:flex-col lg:pr-3`, full-width
+/// `HomeUtilityNav`: Project knowledge, Automations, Settings and Help. Under the projects (`lg:flex-col lg:pr-3`, full-width
 /// rows `gap-1`), or along Home's foot, one at each end.
 pub(super) fn utility(p: &Pal, stacked: bool) -> El {
     let automations = nav_row(p, "home-automations", &crate::automations::CLOCK, t!("automations.title"))
         .on_press_tx(|s: &mut App, tx: &mut Tx| crate::automations::open(s, tx));
+    let knowledge = (!cfg!(target_arch = "wasm32")).then(|| {
+        nav_row(p, "home-knowledge", &ic::BRANCH, t!("knowledge.title"))
+            .on_press_tx(crate::surfaces::knowledge::open)
+    });
     let settings = nav_row(p, "home-settings", &ic::SETTINGS_GEAR, t!("sidebar.settings")).on_press_tx(|s: &mut App, tx: &mut Tx| {
         if !s.settings_open() {
             s.toggle_settings(tx);
@@ -87,12 +91,13 @@ pub(super) fn utility(p: &Pal, stacked: bool) -> El {
             .w_full()
             .pr(12.0)
             .gap(4.0)
+            .children(knowledge.map(El::w_full))
             .child(automations.w_full())
             .child(settings.w_full())
             .child(help.w_full());
     }
     // `[&>button]:w-auto`: each as wide as its icon and label.
-    row().w_full().gap(4.0).justify_between().child(automations).child(settings).child(help)
+    row().w_full().gap(4.0).justify_between().children(knowledge).child(automations).child(settings).child(help)
 }
 
 /// `HomeProjectNavButton`: 28 tall, `px-1.5 gap-2`, the normal (16 pt) icon in icon-muted, the
@@ -190,7 +195,7 @@ pub(super) fn project_row(s: &App, p: &Pal, server: &ServerKey, proj: &model::Pr
         .hover(surface)
         .on_secondary_press(move |s: &mut App, _: rune::PointerPress, tx: &mut Tx| open_menu(s, &ctx_server, &ctx_id, &ctx_dir, tx))
         .child(nav)
-        .child(if menu_open || session_view::style::hover_none() { actions } else { actions.group_opacity(0.0, 1.0) });
+        .child(actions);
     if active || menu_open {
         r = r.fill(surface);
     }
@@ -255,6 +260,7 @@ fn open_project_menu_in(s: &mut App, id: &str, dir: Option<&str>, anchor: String
         menu = menu.item(Item::new("reveal", super::super::location_card::reveal_label()));
     }
     menu = menu.item(Item::new("clear", t!("sidebar.project.clearNotifications")).enabled(unread)).separator().item(Item::new("close", t!("common.close")));
+    let import_anchor = anchor.clone();
     tx.instant();
     popup::open_drawn(s, menu, anchor, tx, move |s: &mut App, picked, tx| {
         // A New session leaves Home for the project's server; the rest act on it from here.
@@ -263,7 +269,7 @@ fn open_project_menu_in(s: &mut App, id: &str, dir: Option<&str>, anchor: String
         }
         crate::servers::runtime::with_server(s, &server, |s| match picked {
             Some("new-session") => s.new_session_in(&proj.directory, tx),
-            Some("import") => s.import_session(&proj.directory, tx),
+            Some("import") => discover_sessions(s, &proj.directory, import_anchor, tx),
             Some("edit") => s.edit_project(&proj.directory, tx),
             Some("history") => super::browse::history(s, &server, &proj, tx),
             Some("reveal") => {
@@ -285,6 +291,40 @@ fn open_project_menu_in(s: &mut App, id: &str, dir: Option<&str>, anchor: String
             Some("close") => s.hide_project(&proj.id, tx),
             _ => {}
         });
+    });
+}
+
+/// Discover on a worker after the project menu's Import session action is chosen.
+fn discover_sessions(s: &mut App, directory: &str, anchor: String, tx: &mut Tx) {
+    let directory = directory.to_owned();
+    let server = crate::servers::runtime::active(s).clone();
+    let local = matches!(&*s.source, crate::Source::Live { server, .. } if server.is_local());
+    if !local {
+        s.import_session(&directory, tx);
+        return;
+    }
+    crate::status_toast::say(s, t!("command.session.import"), t!("rune.home.import.searching"));
+    s.job(move |_| {
+        let sessions = crate::projects::discovery::discover(&directory);
+        Box::new(move |s: &mut App, tx: &mut Tx| {
+            if *s.route != Route::Home || *crate::servers::runtime::active(s) != server { return; }
+            let mut menu = Menu::new(t!("command.session.import")).min_width(260.0).align(Align::End)
+                .item(Item::new("file", t!("rune.home.import.chooseFile")));
+            if sessions.is_empty() {
+                menu = menu.separator().item(Item::new("none", t!("rune.home.import.noneFound")).enabled(false));
+            } else {
+                menu = menu.separator();
+                for (index, session) in sessions.iter().enumerate() {
+                    menu = menu.item(Item::new(format!("discovered-{index}"), &session.label));
+                }
+            }
+            popup::open_drawn(s, menu, anchor, tx, move |s: &mut App, picked, tx| {
+                if picked == Some("file") { return s.import_session(&directory, tx); }
+                let Some(index) = picked.and_then(|id| id.strip_prefix("discovered-")).and_then(|id| id.parse::<usize>().ok()) else { return };
+                let Some(session) = sessions.get(index) else { return };
+                crate::projects::import::import_file(s, &directory, session.path.clone(), tx);
+            });
+        }) as crate::jobs::Apply
     });
 }
 

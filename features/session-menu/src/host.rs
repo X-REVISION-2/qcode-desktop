@@ -151,6 +151,10 @@ pub trait SessionMenuHost: opencode_kernel::AppEnv + opencode_kernel::AppOverlay
         }
         None
     }
+    /// A CLI command for this session, only when the host can identify a compatible local service.
+    fn session_resume_command(&self, _server: &ServerKey, _id: &str) -> Option<String> {
+        None
+    }
     /// Runs `f` checked out on a parked `server`, restoring the previous checkout afterwards.
     /// Returns `false` if this window has no half of `server`. (Active-server calls run directly
     /// via `on_server` without needing this hook.)

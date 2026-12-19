@@ -63,6 +63,12 @@ pub trait NarrowHost: opencode_kernel::AppEnv {
         false
     }
 
+    /// Whether the host offers a Knowledge Graph tab, and whether it is selected.
+    fn knowledge_tab_selected(&self) -> Option<bool> {
+        None
+    }
+    fn open_knowledge(&mut self, _tx: &mut Tx) {}
+
     /// Window chrome insets/metrics needed by the narrow switcher, location bar, and drawers.
     fn chrome(&self) -> NarrowChrome {
         NarrowChrome::default()

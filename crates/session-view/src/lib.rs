@@ -516,6 +516,9 @@ pub trait TimelineHost: Sized + 'static {
     fn timeline_detail(&self) -> detail::Detail {
         detail::Detail::default()
     }
+    fn claude_verbs(&self) -> bool {
+        true
+    }
     /// Settings › Preferences › Changed files: a finished turn lists the files it changed.
     fn turn_diffs(&self) -> bool {
         false

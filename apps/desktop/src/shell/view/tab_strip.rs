@@ -112,7 +112,7 @@ fn strip(s: &App, p: &Pal, key: &str, orientation: TabOrientation, viewport: Opt
         .close_icon(&ic::XMARK_SMALL)
         // Close tab is a Tab stop after its tab, as Desktop's button is.
         .close_tab_stop(true)
-        .busy_indicator(|k| session_view::style::tab_busy_glyph(k, 14.0))
+        .busy_indicator(busy_indicator)
         .matched_prefix(Some(MATCHED))
         .label(if vertical { opencode_i18n::t!("settings.general.row.interfaceMode.side") } else { opencode_i18n::t!("titlebar.tabs") })
         .breaks(sections.breaks)
@@ -160,7 +160,7 @@ fn strip(s: &App, p: &Pal, key: &str, orientation: TabOrientation, viewport: Opt
 #[allow(clippy::too_many_arguments)]
 fn item<'a>(
     s: &'a App,
-    p: &Pal,
+    p: &'a Pal,
     t: &'a crate::tabs::Tab,
     uid: String,
     index: usize,
@@ -177,6 +177,7 @@ fn item<'a>(
     // (`tab-nav.tsx:158-164`).
     let id = uid.clone();
     let mark = status(s, t);
+    let activity = (!draft).then(|| tab_activity(s, &t.server, &t.id)).flatten();
     let muted = !draft && s.project_navigation() && crate::session_menu::preferences::muted(&t.server, &t.id) && mark != Some(TabItemStatus::Busy);
     let mut item = TabItem::new(uid, face.title).status(if muted { None } else { mark }).marked(marked);
     let active_tab = s.current_tab().as_deref() == Some(id.as_str()) && !s.settings_open();
@@ -189,7 +190,14 @@ fn item<'a>(
         (false, true) => item.avatar(el().size(16.0, 16.0)),
         (false, false) => item.avatar(crate::icons::tab_badge(s, p, face.project, &project_or_dir(face.project, face.dir), shortcut, show_hints)),
     };
-    if let Some(field) = crate::session_menu_view::field(s, p, &target, UI_MED) {
+    let field = crate::session_menu_view::field(s, p, &target, UI_MED);
+    let attach_handle = (!draft && field.is_none() && crate::surfaces::knowledge::can_attach_session(s, &t.server))
+        .then(|| {
+            let rtl = opencode_i18n::direction() == opencode_i18n::Direction::Rtl;
+            crate::surfaces::knowledge::drag_handle(p, t.server.clone(), t.id.clone())
+                .pin((!rtl).then_some(4.0), Some(4.0), rtl.then_some(4.0), None)
+        });
+    if let Some(field) = field {
         item = item.editor(field);
     }
     let switching = s.switching_layout();
@@ -210,7 +218,7 @@ fn item<'a>(
             (true, None) => slot.matched(format!("{ACTIVE}-{id}")),
             (false, _) => slot,
         };
-        crate::session_menu::on(slot, target)
+        crate::session_menu::on(activity_decoration(slot, p, activity).children(attach_handle), target)
     })
 }
 
@@ -301,4 +309,72 @@ pub(crate) fn status(s: &App, t: &crate::tabs::Tab) -> Option<TabItemStatus> {
         TabStatus::Unread => TabItemStatus::Unread,
         TabStatus::Failed => TabItemStatus::Failed,
     })
+}
+
+/// The session's run state is independent of whether its completion has been viewed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TabActivity {
+    Working,
+    Attention,
+    Failed,
+    Done,
+}
+
+pub(crate) fn tab_activity(s: &App, server: &opencode_kit::servers::ServerKey, id: &str) -> Option<TabActivity> {
+    let here = server == crate::servers::runtime::active(s);
+    let mark = if here {
+        let marks = s.marks(s.root_of(id));
+        if marks.attention { Some(TabStatus::Attention) }
+        else if marks.busy { Some(TabStatus::Busy) }
+        else { s.tab_status(id) }
+    } else { s.checkout.snap(server, id) };
+    match mark {
+        Some(TabStatus::Attention) => return Some(TabActivity::Attention),
+        Some(TabStatus::Busy) => return Some(TabActivity::Working),
+        _ => {}
+    }
+    let outcome = if here {
+        s.session(id).and_then(|i| i.outcome.as_deref())
+    } else {
+        s.checkout.outcome(server, id)
+    };
+    match outcome {
+        Some("failed") => Some(TabActivity::Failed),
+        Some("succeeded") => Some(TabActivity::Done),
+        None if mark == Some(TabStatus::Unread) => Some(TabActivity::Done),
+        _ => None,
+    }
+}
+
+pub(crate) fn busy_indicator(k: &rune_kit::Kit) -> El {
+    rune_kit::Spinner::new().size(14.0).color(k.c.info.fg).build(k).key("ring")
+}
+
+pub(crate) fn activity_decoration(slot: El, p: &Pal, activity: Option<TabActivity>) -> El {
+    let Some(activity) = activity else { return slot };
+    let (color, key) = match activity {
+        TabActivity::Working => (p.info, "working"),
+        TabActivity::Attention => (p.warning, "attention"),
+        TabActivity::Failed => (p.danger, "failed"),
+        TabActivity::Done => (p.success, "done"),
+    };
+    const PULSE: &[rune::Beat] = &[
+        rune::Beat::new(0.0).opacity(0.65),
+        rune::Beat::new(0.9),
+        rune::Beat::new(1.8).opacity(0.65),
+    ];
+    const RESULT: &[rune::Beat] = &[
+        rune::Beat::new(0.0).opacity(1.0),
+        rune::Beat::new(0.25).opacity(0.45),
+        rune::Beat::new(0.65),
+    ];
+    let stripe = el().key(key).pin(Some(2.0), None, Some(2.0), Some(0.0))
+        .h(2.0).radius(1.0).fill(color).a11y_hidden().inert();
+    let stripe = match activity {
+        TabActivity::Working | TabActivity::Attention => stripe.sequence(rune::Sequence::new(PULSE).repeating()),
+        TabActivity::Failed | TabActivity::Done => stripe.sequence(rune::Sequence::new(RESULT)),
+    };
+    slot.child(el().key("activity-tint").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .radius(6.0).fill(color.alpha(0.10)).a11y_hidden().inert())
+        .child(stripe)
 }

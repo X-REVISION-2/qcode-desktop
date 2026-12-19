@@ -387,6 +387,7 @@ pub struct Checkout {
 struct Snap {
     read_menu: Option<bool>,
     status: Option<TabStatus>,
+    outcome: Option<String>,
     project: Option<Project>,
     /// Its server has its session.
     known: bool,
@@ -405,6 +406,10 @@ impl Checkout {
     /// Tab `id`'s mark on `server`, as of when the window last worked against it.
     pub fn snap(&self, server: &ServerKey, id: &str) -> Option<TabStatus> {
         self.snaps.get(&(server.clone(), id.to_owned())).and_then(|s| s.status)
+    }
+
+    pub(crate) fn outcome(&self, server: &ServerKey, id: &str) -> Option<&str> {
+        self.snaps.get(&(server.clone(), id.to_owned()))?.outcome.as_deref()
     }
 
     /// Tab `id`'s project on `server` (its session's, else its folder's), as of when the window
@@ -531,7 +536,7 @@ pub fn desired(s: &App) -> ServerKey {
         return sp.server.key.clone();
     }
     match &*s.route {
-        Route::Session { server, .. } => server.clone(),
+        Route::Session { server, .. } | Route::Knowledge { server, .. } => server.clone(),
         Route::Draft(id) => s.tabs.iter().find(|t| t.id == *id).map_or_else(|| crate::projects::home::server(s), |t| t.server.clone()),
         Route::Home | Route::Automations => crate::projects::home::server(s),
     }
@@ -649,8 +654,10 @@ fn snap(s: &mut App) {
         let project = s.session(&id).and_then(|i| s.project_for_session(i)).or_else(|| s.project_at(&dir)).cloned();
         let known = s.session(&id).is_some();
         let marks = s.marks(s.root_of(&id));
+        let status = if marks.attention { Some(TabStatus::Attention) } else { status };
         let read_menu = (!marks.attention && !marks.busy && (marks.unread || s.session(&id).is_some_and(|i| i.idle.is_some()))).then_some(marks.unread);
-        s.checkout.snaps.insert((key.clone(), id.clone()), Snap { status, project, known, read_menu });
+        let outcome = s.session(&id).and_then(|i| i.outcome.clone());
+        s.checkout.snaps.insert((key.clone(), id.clone()), Snap { status, outcome, project, known, read_menu });
     }
     // A draft's project is its folder's on its own server (official
     // `packages/app/src/shell/titlebar/auto-tab-sections.tsx:39-42`): kept too, so its tab stays
@@ -711,9 +718,9 @@ fn background(s: &mut App, tx: &mut Tx) -> bool {
     before != marks(s) || redraw
 }
 
-fn marks(s: &App) -> Vec<(Option<TabStatus>, String)> {
+fn marks(s: &App) -> Vec<(Option<TabStatus>, String, Option<String>)> {
     let key = &s.checkout.active;
-    s.tabs.iter().filter(|t| t.server == *key && !t.is_draft()).map(|t| (s.tab_status(&t.id), s.session(&t.id).map_or_else(|| t.title.clone(), |i| i.title.clone()))).collect()
+    s.tabs.iter().filter(|t| t.server == *key && !t.is_draft()).map(|t| (s.tab_status(&t.id), s.session(&t.id).map_or_else(|| t.title.clone(), |i| i.title.clone()), s.session(&t.id).and_then(|i| i.outcome.clone()))).collect()
 }
 
 /// The listing changed: halves of servers no longer listed, or listed anew, go (their tabs stay,

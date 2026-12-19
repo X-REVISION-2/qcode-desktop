@@ -447,5 +447,10 @@ fn tab_row(s: &App, p: &Pal, tab: &crate::tabs::Tab, current: Option<&str>) -> E
                 .children(status),
         )
         .on_press_tx(move |s: &mut App, tx: &mut Tx| s.select_tab(&uid, tx));
+    let button = if tab.is_draft() {
+        button
+    } else {
+        crate::surfaces::knowledge::session_drag_source(button, tab.server.clone(), tab.id.clone())
+    };
     crate::session_menu::on_dialog(button, crate::view::tab_strip::target(s, tab))
 }
