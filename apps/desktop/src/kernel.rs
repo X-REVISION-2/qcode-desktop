@@ -262,6 +262,7 @@ pub fn build() -> Kernel<App> {
     ));
     crate::commands::register_shell_commands(&mut b);
     b.register_slot(&crate::layout_state::PEEK)
+        .register_slot(&crate::layout_state::FOCUS_MODE)
         .register_slot(&crate::layout_state::PEEK_INPUT)
         .register_slot(&crate::app::VIEW_RUNS)
         .register_slot(&crate::app::DISPLAY_HZ)

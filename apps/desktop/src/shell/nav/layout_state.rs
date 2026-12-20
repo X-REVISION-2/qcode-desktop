@@ -16,6 +16,28 @@ use crate::App;
 /// `session-header`, `composer-dock`, and `sidebar-contents`.
 pub static PEEK: Slot<SidebarPeekState> = Slot::new();
 
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+pub enum FocusMode {
+    #[default]
+    Normal,
+    Focused,
+}
+
+pub static FOCUS_MODE: Slot<FocusMode> = Slot::new();
+
+impl App {
+    pub(crate) fn focus_mode(&self) -> bool {
+        *self.kernel.slots.get(&FOCUS_MODE) == FocusMode::Focused
+            && matches!(&*self.route, crate::Route::Session { .. } | crate::Route::Draft(_))
+    }
+
+    pub(crate) fn toggle_focus_mode(&mut self, tx: &mut Tx) {
+        let mode = self.kernel.slots.get_mut(&FOCUS_MODE);
+        *mode = match *mode { FocusMode::Normal => FocusMode::Focused, FocusMode::Focused => FocusMode::Normal };
+        self.focus_composer(tx);
+    }
+}
+
 /// Untracked pointer samples, knob dwell, and queued hover events for the sidebar peek machine so
 /// hovering `peek-edge` / `peek-corridor` never bumps any tracked version.
 #[derive(Default)]

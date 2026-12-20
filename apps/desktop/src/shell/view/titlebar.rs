@@ -40,6 +40,9 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
         // Right to left the row runs from the caption buttons, which stay on the right
         // (`titlebar.tsx:192`), as the traffic lights stay on the left.
         .direction(ui_direction());
+    if s.focus_mode() {
+        return Some(bar.build(crate::palette::kit(p)));
+    }
     // Desktop's app menu is Windows' and Linux's (`windows-menu.tsx`); a browser has none.
     if !cfg!(any(target_os = "macos", target_arch = "wasm32")) {
         bar = bar.leading(crate::app_menu::button(s, p).motion(GLIDE));

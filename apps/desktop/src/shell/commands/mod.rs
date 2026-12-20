@@ -322,6 +322,7 @@ pub fn register_shell_commands(b: &mut KernelBuilder<App>) {
             .bind_id(Bind::Sidebar.id())
             .when(has_sidebar),
     );
+    b.add_command(CommandEntry::<App>::new("qcode.focus-mode", "Toggle focus mode", order::QCODE_FOCUS_MODE, |s, tx| s.toggle_focus_mode(tx)).hidden());
     b.add_command(
         CommandEntry::<App>::from_key("config.reload", opencode_i18n::key!("command.config.reload"), order::RELOAD, reload)
             .describe(opencode_i18n::key!("command.config.reload.description"))

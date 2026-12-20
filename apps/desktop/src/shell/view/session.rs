@@ -28,7 +28,8 @@ pub(crate) fn session_page(s: &App, p: &Pal, id: &str) -> El {
     if s.narrow() {
         return crate::narrow::session::page(s, p, id, || session_body(s, p, id, col().key("conversation").grow(1.0).w_full().min_h(0.0), false));
     }
-    let show_activity = rune::memo::layout_with("panel", |r| r[2] >= 720.0).unwrap_or(false);
+    let show_activity = !s.focus_mode() && !s.side_mounted() && !s.bottom_open()
+        && rune::memo::layout_with("panel", |r| r[2] >= 720.0).unwrap_or(false);
     if show_activity {
         return row().key("session-with-activity").grow(1.0).w_full().min_h(0.0)
             .child(session_body(s, p, id, col().key("session").grow(1.0).min_w(0.0).min_h(0.0), true))
