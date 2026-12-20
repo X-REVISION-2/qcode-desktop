@@ -105,6 +105,35 @@ fn dialog<S: PickerHost>(s: &S, p: &Pal) -> El {
         .on_key(|s: &mut S, ev, tx| workspace::header_menu_key(s, ev, tx))
         .child(pop::search_row(p, "picker-search-row", field, trailing))
         .child(list(s, p))
+        .children(model_card(s, p))
+}
+
+/// The highlighted model's catalog card remains visible while navigating with the keyboard.
+fn model_card<S: PickerHost>(s: &S, p: &Pal) -> Option<El> {
+    let pk = s.pickers();
+    let items = s.picker_items();
+    let key = s.picker_active().or_else(|| items.first().map(|item| item.key.clone()))?;
+    let model = pk.models.iter().find(|model| model.key == key)?;
+    let meta = pk.model_cards.get(&key);
+    let mut facts = Vec::new();
+    if let Some(context) = pk.limits.get(&key) { facts.push(format!("{context} context tokens")); }
+    if let Some(output) = meta.and_then(|m| m.output_limit) { facts.push(format!("{output} output tokens")); }
+    facts.push(if model.tools { "Tools supported" } else { "No tool calling" }.into());
+    if let Some(status) = meta.and_then(|m| m.status.as_ref()).filter(|status| status.as_str() != "active") { facts.push(status.clone()); }
+    let mut modalities = if model.inputs.is_empty() { "Input modalities unavailable".to_owned() } else { format!("Input: {}", model.inputs.join(", ")) };
+    if let Some(meta) = meta.filter(|m| !m.outputs.is_empty()) { modalities.push_str(&format!(" · Output: {}", meta.outputs.join(", "))); }
+    let price = meta.and_then(|m| match (m.input_price, m.output_price) {
+        (Some(input), Some(output)) => Some(format!("${input} input · ${output} output / 1M tokens")),
+        (Some(input), None) => Some(format!("${input} input / 1M tokens · output price unavailable")),
+        _ => None,
+    });
+    Some(col().key("model-card").w_full()
+        .child(el().w_full().h(1.0).fill(p.border_muted))
+        .child(col().w_full().px(16.0).py(10.0).gap(4.0)
+            .child(text(format!("{} · {}", model.name, model.group)).font(UI).color(p.text).wrap())
+            .child(text(facts.join(" · ")).font(UI).color(p.muted).wrap())
+            .child(text(modalities).font(UI).color(p.muted).wrap())
+            .children(price.map(|price| text(price).font(UI).color(p.muted).wrap()))))
 }
 
 /// The results under its search, as tall as their rows up to the dialog's height.

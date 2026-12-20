@@ -172,6 +172,15 @@ pub const FAVORITES: &str = "Favorites";
 pub const RECENT: &str = "Recent";
 pub const FREE: &str = "Free";
 
+#[derive(Clone, Debug, Default)]
+pub struct ModelCard {
+    pub output_limit: Option<u64>,
+    pub outputs: Vec<String>,
+    pub input_price: Option<f64>,
+    pub output_price: Option<f64>,
+    pub status: Option<String>,
+}
+
 #[derive(Default)]
 pub struct Pickers {
     pub models: Vec<Model>,
@@ -192,6 +201,7 @@ pub struct Pickers {
     pub limits: HashMap<String, u64>,
     /// Input token prices per 1M tokens by `provider:id` (`model.cost.input`, `usage/limits.ts`, `opencode#66845`).
     pub input_costs: HashMap<String, f64>,
+    pub model_cards: HashMap<String, ModelCard>,
     /// The `provider:id` of models whose tokens cost money (any `cost` tier above 0).
     pub paid: HashSet<String>,
     pub agents: Vec<String>,
@@ -242,6 +252,7 @@ impl Pickers {
         swap(&mut self.configured, &mut other.configured);
         swap(&mut self.limits, &mut other.limits);
         swap(&mut self.input_costs, &mut other.input_costs);
+        swap(&mut self.model_cards, &mut other.model_cards);
         swap(&mut self.paid, &mut other.paid);
         swap(&mut self.agents, &mut other.agents);
         swap(&mut self.agent_models, &mut other.agent_models);
@@ -417,6 +428,7 @@ impl Pickers {
 
     /// Reads `limit.context` from a list of models, keyed by `provider` or `providerID`.
     pub fn load_limits(&mut self, models: &Value) {
+        self.model_cards.clear();
         for m in models.as_array().into_iter().flatten() {
             let provider = m["providerID"].as_str().or(m["provider"].as_str()).unwrap_or("");
             if let (Some(id), Some(n)) = (m["id"].as_str(), m["limit"]["context"].as_u64()) {
@@ -424,6 +436,16 @@ impl Pickers {
             }
             // Desktop's `showCost`: any tier's input, output or cache costs something.
             let costs = m["cost"].as_array().cloned().unwrap_or_else(|| vec![m["cost"].clone()]);
+            if let Some(id) = m["id"].as_str() {
+                let cost = costs.iter().find(|c| c.get("tier").is_none()).or(costs.first());
+                self.model_cards.insert(format!("{provider}:{id}"), ModelCard {
+                    output_limit: m["limit"]["output"].as_u64(),
+                    outputs: m["capabilities"]["output"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_owned)).collect(),
+                    input_price: cost.and_then(|v| v["input"].as_f64()),
+                    output_price: cost.and_then(|v| v["output"].as_f64()),
+                    status: m["status"].as_str().map(str::to_owned),
+                });
+            }
             if let (Some(id), Some(input)) = (m["id"].as_str(), costs.iter().find(|c| c.get("tier").is_none()).or(costs.first()).and_then(|c| c["input"].as_f64())) {
                 self.input_costs.insert(format!("{provider}:{id}"), input);
             }

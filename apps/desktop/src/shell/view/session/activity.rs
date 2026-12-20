@@ -156,15 +156,57 @@ pub(super) fn sidebar(s: &App, p: &Pal, id: &str) -> El {
     });
 
     let list = col().key(format!("session-activity-{id}")).w_full().grow(1.0).min_h(0.0).px(12.0).pt(12.0).pb(12.0).gap(14.0)
+        .child(progress(s, p, id))
+        .child(el().w_full().h(1.0).fill(p.border_muted))
         .child(section(p, t!("settings.models.title"), models.len(), model_rows, "—"))
         .child(el().w_full().h(1.0).fill(p.border_muted))
         .child(section(p, t!("session.activity.section.subagents"), children.len(), child_rows, "—"))
         .child(el().w_full().h(1.0).fill(p.border_muted))
         .child(section(p, t!("ui.sources.title"), sources.len(), source_rows, t!("ui.sources.none")))
         .scroll(rune::ScrollSpec::default());
-    row().key("activity-sidebar").w(WIDTH).min_h(0.0).h_full()
-        .child(el().w(1.0).h_full().fill(p.border_muted))
-        .child(col().grow(1.0).min_w(0.0).min_h(0.0).pt(42.0).child(list))
+    row().key("activity-sidebar").w(WIDTH).min_h(0.0).h_full().pr(8.0).py(8.0)
+        .child(col().grow(1.0).min_w(0.0).min_h(0.0).pt(34.0)
+            .radius(10.0).fill(p.bg_deep).clip_soft(0.0).child(list))
+}
+
+fn progress(s: &App, p: &Pal, id: &str) -> El {
+    let running = s.session_busy(id);
+    let info = s.session(id);
+    let started = info.and_then(|session| session.busy);
+    let ended = if running { Some(s.now_second_ms()) } else { info.and_then(|session| session.idle) };
+    let elapsed = started.zip(ended).map(|(start, end)| (end - start).max(0) / 1000);
+    let elapsed = elapsed.map_or_else(|| "—".to_owned(), |seconds| format!("{}m {}s", seconds / 60, seconds % 60));
+    let mut completed = 0;
+    let mut failed = 0;
+    let mut activity = Vec::new();
+    if let Some(transcript) = s.transcripts.get(id) {
+        for message in &transcript.messages {
+            let assistant = match message {
+                Message::Assistant(assistant) => assistant,
+                Message::Note { step, .. } => step,
+                _ => continue,
+            };
+            if started.is_some_and(|start| assistant.created < start) { continue; }
+            for part in assistant.parts.iter() {
+                if let Part::Tool { name, status, .. } = part {
+                    match status {
+                        ToolStatus::Completed => completed += 1,
+                        ToolStatus::Error => failed += 1,
+                        ToolStatus::Running | ToolStatus::Pending if running => activity.push(name.clone()),
+                        _ => {},
+                    }
+                }
+            }
+        }
+    }
+    let remaining = s.shown_todos(id).into_iter().filter(|todo| !todo.finished()).count();
+    let status = if running { if activity.is_empty() { "Working".to_owned() } else { activity.join(", ") } } else { info.and_then(|session| session.outcome.as_deref()).unwrap_or("Idle").to_owned() };
+    col().key("progress-card").w_full().gap(5.0)
+        .child(text("Progress").font(UI_MED).color(p.text))
+        .child(text(status).font(UI).color(if running { p.info } else { p.muted }).wrap())
+        .child(text(format!("Elapsed: {elapsed}")).font(UI_SMALL).color(p.muted))
+        .child(text(format!("{completed} tools completed · {failed} failed")).font(UI_SMALL).color(p.muted).wrap())
+        .child(text(format!("{remaining} to-dos remaining")).font(UI_SMALL).color(p.muted))
 }
 
 fn section(p: &Pal, title: &str, count: usize, rows: impl Iterator<Item = El>, empty: &str) -> El {

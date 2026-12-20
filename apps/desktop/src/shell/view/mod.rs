@@ -244,14 +244,15 @@ fn shell(s: &App, cx: &mut Cx<App>) -> El {
     cx.reduced_motion(*s.appearance_state.reduced_motion);
     cx.time_scale(crate::knobs::time_scale(s));
     let w = *s.sidebar_w;
-    let side_tabs = s.shows_sidebar();
+    let focused = s.focus_mode();
+    let side_tabs = s.shows_sidebar() && !focused;
     // A narrow window's panel runs edge to edge, 1 pt clear for its outline (`--shell-inline-inset`).
     let inset = if s.narrow() { 1.0 } else { 8.0 };
     let open = *s.sidebar_open && side_tabs;
     // The side region's width comes from the row's while it's open or sliding shut (it keeps the
     // last as the far end of a close's travel); shut, nothing reads it, so a resize runs no view.
     // Opening reads it fresh, in the frame it opens.
-    let win_w = if s.side_mounted() {
+    let win_w = if s.side_mounted() && !focused {
         cx.layout_size("zoom").map_or(0.0, |[w, _]| w)
     } else {
         0.0
@@ -265,7 +266,7 @@ fn shell(s: &App, cx: &mut Cx<App>) -> El {
     let settings_sz = if s.settings_open() { cx.layout_size("panel").map_or((0.0, 0.0), |[w, h]| (w, h)) } else { (0.0, 0.0) };
     // The bottom pane's reserve and the pane itself read the side region's tabs, which ask every
     // panel's plugin: once per view.
-    let side_reg = (!s.settings_open() && s.bottom_has_candidate()).then(|| s.resolve_side_region()).flatten();
+    let side_reg = (!focused && !s.settings_open() && s.bottom_has_candidate()).then(|| s.resolve_side_region()).flatten();
     let bottom_reserve = crate::panels::view::bottom_reserve_height(s, side_reg.as_deref());
     let dock = crate::panels::view::bottom_dock(s, side_reg.as_deref(), p, cx);
     // On a phone the shell's surfaces run under the side and bottom insets to the screen's edge
@@ -286,6 +287,7 @@ fn shell(s: &App, cx: &mut Cx<App>) -> El {
         opencode_i18n::locale().id(),
         s.zoom.to_bits(),
         *s.sidebar_open,
+        focused,
         s.can_tear(),
         crate::tab_hints::shown(s),
         crate::plugin_host::surfaces_version(s),
@@ -360,8 +362,8 @@ fn shell(s: &App, cx: &mut Cx<App>) -> El {
         // The hover peek's zones only listen for the pointer, which reaches them under anything:
         // under the sidebar and the page, a right-click lands on the row under the pointer
         // rather than on them, and its menu opens.
-        .children(sidebar::peek(s))
-        .child(sidebar_region(s, p))
+        .children((!focused).then(|| sidebar::peek(s)).into_iter().flatten())
+        .children((!focused).then(|| sidebar_region(s, p)))
         .children(band_below)
         // The empty inset above the panels moves the window, as the titlebar does; on Windows
         // it's the titlebar row itself.
@@ -373,7 +375,7 @@ fn shell(s: &App, cx: &mut Cx<App>) -> El {
         // It is drawn at the window's level over the session header's slot, and Desktop's is inside the
         // header (`message-timeline.tsx:644`), inside the timeline's scroll bar hover target: the
         // pointer on it shows the timeline's thumb, as the pointer on the header does.
-        .children(crate::panels::view::side_toggle(s, p).map(|toggle| {
+        .children((!focused).then(|| crate::panels::view::side_toggle(s, p)).flatten().map(|toggle| {
             let toggle = match s.active_session_id() {
                 Some(id) => rune_kit::ScrollBar::scroll_bar_hover(toggle, &format!("scroll-{id}")),
                 None => toggle,
@@ -384,7 +386,7 @@ fn shell(s: &App, cx: &mut Cx<App>) -> El {
         // itself inside <main> (shell.tsx:304), not the element establishing containment.
         // Keep its ring, shadow and clip on the same grid as the content they surround.
         .child(row().key("main-content").grow(1.0).min_w(0.0).h_full().paint_contained(main).child(panel))
-        .child(crate::panels::view::side_region(s, p, win_w, bottom_reserve, main, cx));
+        .children((!focused).then(|| crate::panels::view::side_region(s, p, win_w, bottom_reserve, main, cx)));
     if let Some(dock) = dock {
         root = root.child(
             dock.pin(Some(s.sidebar_shown_w()), None, Some(0.0), Some(0.0))
@@ -401,7 +403,7 @@ fn shell(s: &App, cx: &mut Cx<App>) -> El {
     if open {
         root = root.child(resize_handle(w));
     }
-    if let Some(handle) = crate::panels::view::resize_handle(s, p, win_w) {
+    if !focused && let Some(handle) = crate::panels::view::resize_handle(s, p, win_w) {
         root = root.child(handle);
     }
     // Without a titlebar row, the toggle rides the sidebar header's line (`sidebar-toggle.tsx`).

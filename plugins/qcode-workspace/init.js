@@ -10,6 +10,7 @@ module.exports = plugin.defineWindow((ctx) => {
     const Dialog = ctx.GetService("Dialog");
     const Toast = ctx.GetService("Toast");
     const System = ctx.GetService("System");
+    const Commands = ctx.GetService("Commands");
     const changed = ctx.CreateSignal();
     const titleEditor = ctx.CreateEditor("");
     const bodyEditor = ctx.CreateEditor("");
@@ -54,10 +55,10 @@ module.exports = plugin.defineWindow((ctx) => {
         Dialog.Open("workspace");
     }
 
-    function edit(t, item) {
+    function edit(t, item, bundle = false) {
         titleEditor.SetText(item && item.title || "");
         bodyEditor.SetText(item && item.text || "");
-        setPanel({ kind: "edit", t, item });
+        setPanel({ kind: "edit", t, item, bundle });
         Dialog.Open("workspace");
     }
 
@@ -68,15 +69,16 @@ module.exports = plugin.defineWindow((ctx) => {
             const saving = { ...current, kind: "saving" };
             setPanel(saving);
             try {
-                await request(current.t, "save-prompt", { id: current.item && current.item.id, title, text });
+                await request(current.t, current.bundle ? "save-bundle" : "save-prompt", { id: current.item && current.item.id, title, text });
             } catch (err) {
                 if (panel === saving) setPanel(current);
                 throw err;
             }
             if (panel !== saving) return;
             Dialog.Close();
-            Toast.Success("Prompt saved");
-            await library(current.t, false);
+            Toast.Success(current.bundle ? "Context bundle saved" : "Prompt saved");
+            if (current.bundle) await bundles(current.t);
+            else await library(current.t, false);
         } catch (err) { notifyError(err); }
     }
 
@@ -166,6 +168,10 @@ module.exports = plugin.defineWindow((ctx) => {
         if (!items.length) return Dialog.AlertAsync({ title: "No matching messages", body: "Try another search term." });
         const choice = await select(`Matches for ${query}`, items.map((item) => option(item.id, item.title, item.description)), undefined, "Filter matches");
         const item = items.find((entry) => entry.id === choice);
+        return openItem(t, item);
+    }
+
+    async function openItem(t, item) {
         if (!item || !item.sessionID) return;
         const tab = Tabs.Open({ server: t.server, sessionId: item.sessionID, directory: item.directory });
         if (tab && item.messageID) {
@@ -176,6 +182,94 @@ module.exports = plugin.defineWindow((ctx) => {
             }
             Toast.Info("Session opened", "The matching message could not be located automatically.");
         }
+    }
+
+    async function secrets(t) {
+        const result = await request(t, "secrets");
+        report(t, "Credential scan", [result.text, ...(result.items || []).map((item) => `${item.title}\n${item.description}`)].join("\n\n"), false);
+    }
+
+    async function bookmarks(t) {
+        const { items = [] } = await request(t, "bookmarks");
+        const picked = await select("Session bookmarks", [...(t.sessionId ? [option("new", "Bookmark a message")] : []), ...items.map((item) => option(item.id, item.title, item.description))], undefined, "Search bookmarks");
+        if (picked === "new") {
+            const { items: candidates = [] } = await request(t, "bookmark-candidates");
+            const id = await select("Choose a recent message", candidates.map((item) => option(item.id, item.title, item.description)));
+            if (!id) return;
+            const title = await Dialog.PromptAsync({ title: "Bookmark label", confirmLabel: "Save" });
+            if (title == null) return;
+            await request(t, "save-bookmark", { id, title });
+            Toast.Success("Bookmark saved");
+            return;
+        }
+        const item = items.find((entry) => entry.id === picked);
+        if (!item) return;
+        const action = await select(item.title, [option("open", "Jump to message"), option("delete", "Delete bookmark")]);
+        if (action === "open") return openItem(t, item);
+        if (action === "delete" && await Dialog.ConfirmAsync({ title: `Delete ${item.title}?`, destructive: true, confirmLabel: "Delete" })) {
+            await request(t, "delete-bookmark", { id: item.id });
+            Toast.Success("Bookmark deleted");
+        }
+    }
+
+    async function bundles(t) {
+        const { items = [] } = await request(t, "bundles");
+        const picked = await select("Context bundles", [option("new", "New context bundle"), ...items.map((item) => option(item.id, item.title, (item.text || "").split("\n").join(", ")))], undefined, "Search bundles");
+        if (picked === "new") return edit(t, undefined, true);
+        const item = items.find((entry) => entry.id === picked);
+        if (!item) return;
+        const action = await select(item.title, [option("use", "Insert file references"), option("edit", "Edit bundle"), option("delete", "Delete bundle")]);
+        if (action === "use") {
+            if (!stillActive(t)) throw new Error("The active composer changed.");
+            for (const file of (item.text || "").split("\n").filter(Boolean)) Composer.AttachFile({ path: file, origin: "file" });
+            Composer.Focus();
+            return;
+        }
+        if (action === "edit") return edit(t, item, true);
+        if (action === "delete" && await Dialog.ConfirmAsync({ title: `Delete ${item.title}?`, destructive: true, confirmLabel: "Delete" })) {
+            await request(t, "delete-bundle", { id: item.id });
+            Toast.Success("Bundle deleted");
+        }
+    }
+
+    async function progress(t) {
+        if (!t.sessionId) throw new Error("Open a session first.");
+        const result = await request(t, "progress");
+        bodyEditor.SetText(result.text || "No progress available.");
+        setPanel({ kind: "progress", t, title: "Session progress", text: result.text || "" });
+        Dialog.Open("workspace");
+        while (panel.kind === "progress" && panel.t === t) {
+            await task.wait(2);
+            if (panel.kind !== "progress" || panel.t !== t) return;
+            const next = await request(t, "progress");
+            if (panel.kind !== "progress" || panel.t !== t) return;
+            bodyEditor.SetText(next.text || "");
+            setPanel({ ...panel, text: next.text || "" });
+        }
+    }
+
+    async function labels(t) {
+        const result = await request(t, "labels");
+        const items = result.items || [];
+        const picked = await select("Project session labels", [...(t.sessionId ? [option("edit-labels", "Edit this session's labels", result.text || "No labels")] : []), ...items.map((item) => option(`tag:${item.id}`, item.title, item.description))], undefined, "Filter labels");
+        if (picked === "edit-labels") {
+            const text = await Dialog.PromptAsync({ title: "Session labels (comma separated)", initial: result.text || "", confirmLabel: "Save" });
+            if (text == null) return;
+            await request(t, "set-labels", { text });
+            Toast.Success("Labels saved");
+            return;
+        }
+        if (picked == null) return;
+        const label = picked.slice(4);
+        const { items: matches = [] } = await request(t, "label-sessions", { query: label });
+        const id = await select(`Sessions labeled ${label}`, matches.map((item) => option(item.id, item.title, item.description)));
+        return openItem(t, matches.find((item) => item.id === id));
+    }
+
+    async function history(t) {
+        const { items = [] } = await request(t, "history");
+        const picked = await select("Qcode command history", items.map((item) => option(item.id, item.title, item.description)), undefined, "Search recent commands");
+        if (picked) Commands.Run(`qcode-workspace.${picked}`);
     }
 
     async function baseline(t) {
@@ -253,12 +347,13 @@ module.exports = plugin.defineWindow((ctx) => {
             const button = (key, text, onPress, variant = "neutral") => ui.button({ key, text, onPress, variant });
             if (current.kind === "edit" || current.kind === "saving") {
                 const busy = current.kind === "saving";
+                const noun = current.bundle ? "context bundle" : "prompt";
                 return ui.col({ key: "edit", w: "full", h: "full", pad: 16, gap: 12 }, [
-                    ui.text(current.item ? "Edit prompt" : "New prompt", { size: 16, weight: 600, color: "text-strong" }),
-                    ui.field({ key: "name", editor: titleEditor, placeholder: "Prompt name", label: "Prompt name", w: "full", readOnly: busy }),
-                    ui.text("Use {{placeholder}} to ask for values when inserting the prompt.", { size: 12, color: "text-muted", wrap: true }),
-                    ui.field({ key: "prompt", editor: bodyEditor, placeholder: "Prompt text", label: "Prompt text", multiline: true, w: "full", grow: 1, minH: 0, readOnly: busy }),
-                    ui.row({ key: "actions", w: "full", gap: 8 }, [button("close", "Cancel", () => Dialog.Close()), ui.button({ key: "save", text: busy ? "Saving…" : "Save prompt", variant: "primary", disabled: busy, onPress: () => savePrompt(current) })]),
+                    ui.text(`${current.item ? "Edit" : "New"} ${noun}`, { size: 16, weight: 600, color: "text-strong" }),
+                    ui.field({ key: "name", editor: titleEditor, placeholder: "Name", label: "Name", w: "full", readOnly: busy }),
+                    ui.text(current.bundle ? "Enter project-relative files, one per line." : "Use {{placeholder}} to ask for values when inserting the prompt.", { size: 12, color: "text-muted", wrap: true }),
+                    ui.field({ key: "prompt", editor: bodyEditor, placeholder: current.bundle ? "src/index.ts" : "Prompt text", label: current.bundle ? "File paths" : "Prompt text", multiline: true, w: "full", grow: 1, minH: 0, readOnly: busy }),
+                    ui.row({ key: "actions", w: "full", gap: 8 }, [button("close", "Cancel", () => Dialog.Close()), ui.button({ key: "save", text: busy ? "Saving…" : `Save ${noun}`, variant: "primary", disabled: busy, onPress: () => savePrompt(current) })]),
                 ]);
             }
             const check = current.kind === "check";
@@ -287,13 +382,21 @@ module.exports = plugin.defineWindow((ctx) => {
         ["baseline", "Workspace change baseline", baseline, true],
         ["profiles", "Task profiles", (t) => library(t, true)],
         ["recover", "Recover with another model", recover, true],
+        ["secrets", "Scan pending changes for credentials", secrets],
+        ["bookmarks", "Session bookmarks", bookmarks],
+        ["bundles", "Context bundles", bundles],
+        ["progress", "Session progress", progress, true],
+        ["labels", "Project session labels", labels],
+        ["command-history", "Qcode command history", history],
+        ["focus", "Toggle focus mode", () => Commands.Run("qcode.focus-mode")],
     ];
     for (const [id, title, run, requiresSession] of commands) {
-        ctx.AddCommand({ id, title, group: "Qcode", slash: { name: id }, requiresSession: Boolean(requiresSession), enabled: () => Composer.Active(), run: async () => {
+        ctx.AddCommand({ id, title, group: "Qcode", slash: { name: id }, ...(id === "focus" ? { bind: "mod+alt+z", editable: true } : {}), requiresSession: Boolean(requiresSession), enabled: () => Composer.Active(), run: async () => {
             try {
                 const t = target();
                 if (!t.directory) throw new Error("Open a project first.");
                 await run(t);
+                if (id !== "command-history") await request(t, "record-command", { id }).catch(() => undefined);
             } catch (err) { notifyError(err); }
         } });
     }
