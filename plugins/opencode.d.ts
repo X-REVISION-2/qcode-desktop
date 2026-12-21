@@ -1,4 +1,4 @@
-// OpenCode plugin contract 1.16: TypeScript ambient declarations for Psychoscript JS plugins.
+// OpenCode plugin contract 1.17: TypeScript ambient declarations for Psychoscript JS plugins.
 // Generated from crates/opencode-plugin-spec/contract.json by `cargo run -p opencode-plugin-spec -- --write`. Do not edit.
 // Type-check plugins with `tsc --noEmit -p plugins/tsconfig.json`.
 
@@ -7640,6 +7640,14 @@ interface LinkHandlerSpec {
     exists?: (link: Link) => boolean;
 }
 
+/** A progress ring in the titlebar. */
+interface TitlebarProgress {
+    /** The filled portion of the ring. An omitted percentage shows an unknown value. */
+    percentage?: number;
+    /** Provider ID for the logo centered in the ring. */
+    provider?: string;
+}
+
 /** What a titlebar item shows. */
 interface TitlebarItemView {
     /** The visible label. */
@@ -7652,12 +7660,22 @@ interface TitlebarItemView {
     busy?: boolean;
     /** Shows it pressed. */
     pressed?: boolean;
+    /**
+     * Shows a progress ring with an optional provider logo.
+     * @since 1.17
+     */
+    progress?: TitlebarProgress;
 }
 
 /** A pill at the titlebar's end. Desktop's plugin API calls it `TitlebarItem`. */
 interface TitlebarItemSpec {
     /** Its id within the plugin. */
     id: string;
+    /**
+     * Keep the item in the top titlebar, including in side tab layouts.
+     * @since 1.17
+     */
+    alwaysTop?: boolean;
     /** What it shows, or `null | undefined` to hide it. Called again after `Contribution.Refresh` and after any signal the plugin fires. */
     show: () => TitlebarItemView | null | undefined;
     /** Runs when the user clicks it. */
@@ -9981,6 +9999,11 @@ interface ComposerService {
      * @since 1.16
      */
     Agent(): string | null;
+    /**
+     * Reads the draft text, file references and selected skills as JSON for local context inspection.
+     * @since 1.17
+     */
+    DraftContextJson(): string;
     /**
      * Validates and applies a model, agent and explicit reasoning effort together to the active composer.
      * @since 1.16

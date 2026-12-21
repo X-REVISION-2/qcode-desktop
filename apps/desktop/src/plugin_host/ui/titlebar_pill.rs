@@ -8,11 +8,13 @@
 //! from above as the last one falls out the bottom. Reduce Motion lands all of it at once.
 
 use opencode_ui::focus::FocusExt;
-use rune::{Curve, Easing, El, MotionIntent, Spring, SpringPair, Transition, Tx, el, row, text};
+use rune::{Curve, Easing, El, MotionIntent, Spring, SpringPair, Transition, Tx, col, el, row, text};
 use rune_knobs::{Group, Knob};
 
 use crate::App;
 use crate::palette::Pal;
+use crate::plugin_host::{commands, cx};
+use super::surfaces::{each, want_asleep};
 
 /// Desktop's default titlebar item icon: a download arrow (`titlebar-items.tsx`).
 pub static DOWNLOAD: rune::Icon = rune::Icon { name: "titlebar-download", view: 14.0, body: r#"<path d="M7 11V3M3.5 7.63128L7 11L10.5 7.63128" stroke="currentColor" fill="none"/>"# };
@@ -35,6 +37,7 @@ pub struct Pill {
     pub title: Option<String>,
     pub icon: &'static rune::Icon,
     pub busy: bool,
+    pub progress: Option<opencode_plugin_spec::TitlebarProgress>,
 }
 
 /// `color-mix(in srgb, a n%, b)` for opaque `a` and `b`.
@@ -60,6 +63,9 @@ pub fn hover(s: &mut App, key: &'static str, inside: bool, busy: bool, tx: &mut 
 
 /// `pill` as a titlebar (`vertical` false) or sidebar footer item; a press runs `press`.
 pub fn view(app: &App, p: &Pal, vertical: bool, pill: Pill, press: Option<impl Fn(&mut App, &mut Tx) + 'static>) -> El {
+    if pill.progress.is_some() {
+        return progress_view(p, pill, press);
+    }
     let k = &app.diag.knobs;
     let light_blue = (!p.dark).then(|| session_view::palette::token(false, "blue-700").unwrap_or(p.accent));
     let icon_color = light_blue.unwrap_or(p.v2.icon_accent);
@@ -140,4 +146,115 @@ pub fn view(app: &App, p: &Pal, vertical: bool, pill: Pill, press: Option<impl F
         group = group.w(side);
     }
     group
+}
+
+/// A compact ring for progress that stays legible at the titlebar's height.
+fn progress_view(p: &Pal, pill: Pill, press: Option<impl Fn(&mut App, &mut Tx) + 'static>) -> El {
+    const SIZE: f32 = 28.0;
+    const STROKE: f32 = 1.75;
+    let progress = pill.progress.as_ref();
+    let percentage = progress.and_then(|progress| progress.percentage).filter(|value| value.is_finite()).map(|value| value.clamp(0.0, 100.0));
+    let color = match percentage {
+        Some(value) if value <= 0.0 => p.danger,
+        Some(value) if value <= 15.0 => p.warning,
+        Some(_) => p.icon,
+        None => p.muted,
+    };
+    let arc = |fraction: f32, ink: rune::Color| {
+        let radius = (SIZE - STROKE) / 2.0;
+        let points: Vec<_> = (0..=48).map(|index| {
+            let angle = std::f32::consts::TAU * fraction * index as f32 / 48.0;
+            [SIZE / 2.0 + radius * angle.sin(), SIZE / 2.0 - radius * angle.cos()]
+        }).collect();
+        el().absolute(0.0, 0.0).size(SIZE, SIZE)
+            .shape(rune::Shape::new().view_box(SIZE, SIZE).stroke_with(points, false, STROKE, rune::LineCap::Round, ink))
+    };
+    let track_color = if percentage == Some(0.0) { p.danger.alpha(0.40) } else { p.q.layer4 };
+    let mut circle = el().key("quota-ring").size(SIZE, SIZE).child(arc(1.0, track_color));
+    if let Some(value) = percentage.filter(|value| *value > 0.0) {
+        circle = circle.child(arc(value as f32 / 100.0, color));
+    }
+    let center = match progress.and_then(|progress| progress.provider.as_deref()) {
+        Some("opencode-go") => opencode_ui::widgets::provider_mark("opencode", p.icon),
+        Some(provider) => opencode_ui::widgets::provider_mark(provider, p.icon),
+        None => text("—").font(rune::TextStyle::new(9.0, 500.0)).color(p.muted),
+    };
+    circle = circle.child(row().size(SIZE, SIZE).center().child(center));
+    if pill.busy {
+        circle = row().size(SIZE, SIZE).center().child(rune_kit::Loader::new().size(14.0).color(p.icon).build(crate::palette::kit(p)));
+    }
+    let title = pill.title.unwrap_or_else(|| pill.label.clone());
+    let mut button = row().key(format!("plugin-titlebar-{}", pill.key)).role("button").label(title.clone()).help(title)
+        .h(30.0).gap(8.0).center_y().px(2.0).radius(6.0).hover(p.hover).focus_inset(p).no_window_drag().child(circle);
+    if pill.busy {
+        button = button.layer_opacity(0.6).disabled(true);
+    } else if let Some(press) = press {
+        button = button.on_press_tx(press);
+    }
+    button
+}
+
+/// Keep explicitly pinned contributions in the window's top row, regardless of tab layout.
+pub fn has_pinned_titlebar_items(app: &App) -> bool {
+    app.plugins.listed().any(|(_, plugin)| plugin.half.contribs.borrow().titlebar_items.iter().any(|item| item.spec.always_top == Some(true)))
+}
+
+enum TitlebarArea { Top, Bottom, Sidebar, PinnedTop }
+
+/// Titlebar items retain their conventional placement unless they explicitly request the top row.
+fn titlebar_pills(app: &App, p: &Pal, area: TitlebarArea) -> Vec<El> {
+    let horizontal = crate::view::chrome().layout == crate::layout_state::TabLayout::Horizontal;
+    let mut found = each::<(), _>(app, |c| c.titlebar_items.iter().filter(|item| {
+        let pinned = item.spec.always_top == Some(true);
+        match area {
+            TitlebarArea::Top => pinned || horizontal,
+            TitlebarArea::Bottom => !pinned && horizontal,
+            TitlebarArea::Sidebar => !pinned,
+            TitlebarArea::PinnedTop => pinned,
+        }
+    }).map(|t| (t.key, t.f("show").cloned(), t.f("run").cloned(), t.spec.always_top == Some(true))).collect());
+    found.sort_by_key(|(_, (_, _, _, pinned))| *pinned);
+    for entry @ (_, (_, _, _, pinned)) in &found {
+        want_asleep(app, std::slice::from_ref(entry), *pinned);
+    }
+    found
+        .into_iter()
+        .filter_map(|(i, (key, show, run, _))| {
+            let script = app.plugins.list[i].adopted_script()?;
+            let item: opencode_plugin_spec::TitlebarItemView = cx::enter(app, || script.eval_fn(show.as_ref()?, &[]).ok())?.decode().ok()?;
+            let plugin = app.plugins.list[i].manifest.id.as_str();
+            let icon = item.icon.as_deref().map_or(&DOWNLOAD, |name| crate::plugin_host::icons::resolve(plugin, name));
+            let pill = Pill { key, label: item.label, title: item.title, icon, busy: item.busy == Some(true), progress: item.progress };
+            let press = run.map(|run| move |s: &mut App, tx: &mut Tx| commands::spawn(s, i, &run, &[], tx));
+            Some(view(app, p, matches!(area, TitlebarArea::Sidebar), pill, press))
+        })
+        .collect()
+}
+/// Titlebar items at the trailing end of the horizontal titlebar row (`WindowTitlebar::trailing`),
+/// including narrow windows regardless of tab layout (`shell.tsx:61`, `titlebar.tsx:1049-1053`).
+/// In wide side tabs and the inbox, ordinary items belong in the sidebar's footer ([`sidebar_items`]);
+/// items pinned to the top remain in the titlebar.
+pub fn titlebar_items(app: &App, p: &Pal) -> Option<El> {
+    let chrome = crate::view::chrome();
+    if chrome.row_h <= 0.0 {
+        return None;
+    }
+    let items = titlebar_pills(app, p, if chrome.bottom { TitlebarArea::Bottom } else { TitlebarArea::Top });
+    if items.is_empty() {
+        return None;
+    }
+    Some(row().key("plugin-titlebar-items").gap(6.0).center_y().no_window_drag().children(items))
+}
+
+/// A narrow window with bottom navigation still keeps pinned items at the top.
+pub fn pinned_titlebar_items(app: &App, p: &Pal) -> Option<El> {
+    let items = titlebar_pills(app, p, TitlebarArea::PinnedTop);
+    (!items.is_empty()).then(|| row().key("pinned-titlebar-items").gap(6.0).center_y().no_window_drag().children(items))
+}
+
+/// The sidebar's footer of titlebar items, in side tabs and the inbox (`vertical-tabs-footer`):
+/// 8 under the list, a column of pills.
+pub fn sidebar_items(app: &App, p: &Pal) -> Option<El> {
+    let items = titlebar_pills(app, p, TitlebarArea::Sidebar);
+    (!items.is_empty()).then(|| col().key("vertical-tabs-footer").mt(8.0).w_full().items_start().children(items))
 }

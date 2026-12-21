@@ -61,6 +61,7 @@ pub(crate) fn poll(s: &mut App, tx: &mut Tx) -> bool {
                     crate::session_menu::unread::set(s, &server, id, false);
                     crate::session_menu::preferences::forget(s, &server, id);
                     crate::pickers::saved::forget(s, id);
+                    crate::modes::forget(s, &Route::session(server.clone(), id));
                     let ids: Vec<String> = std::iter::once(id.to_owned()).chain(e.done.deleted.iter().cloned()).collect();
                     crate::tabs::snooze::forget(s, &server, &ids);
                     moved = s.on_server_inbox_removed(&server, id, &e.done.deleted, false, tx);
@@ -317,6 +318,7 @@ fn reply(s: &mut App, m: Incoming, tx: &mut Tx) -> bool {
         Incoming::WorktreeCreated { project } => s.worktree_updated(&project),
         Incoming::RequestReplied(id) => s.reply_answered(&id, Ok(())),
         Incoming::PromptAccepted { session, id } => {
+            crate::modes::answered(s, &session, &id, true);
             let promoted = s.queue.starts.has(&session) && s.promote_start(&session, None, tx);
             let admitted = promoted | s.prompt_accepted(&session, &id) | s.admitted_send(&id);
             s.pump_outbox();
@@ -339,6 +341,7 @@ fn reply(s: &mut App, m: Incoming, tx: &mut Tx) -> bool {
             return true;
         }
         Incoming::SendFailed { session, id, error } => {
+            crate::modes::answered(s, &session, &id, false);
             if s.unsent.journaled(&id) {
                 s.send_failed(&id, &error);
                 if s.queue.starts.has(&session) && s.unsent.state(&id) == Some(crate::send_failed::State::Failed) {

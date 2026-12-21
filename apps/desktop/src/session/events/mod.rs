@@ -481,6 +481,9 @@ impl App {
         if matches!(*self.source, Source::Fixture) { self.fixture_run.served.record(ty, data); }
         crate::plugin_host::server_event(self, ty, data);
         let mut changed = self.note_agent(ty, data, &sid);
+        if ty == "rpc.opencode.goal.changed" {
+            changed |= crate::modes::goal_changed(self, data);
+        }
         changed |= done.status | self.status_landed(ty, data);
         changed |= self.note_review_event(ty, data);
         crate::files::watch::on_event(self, ty, data, &sid);

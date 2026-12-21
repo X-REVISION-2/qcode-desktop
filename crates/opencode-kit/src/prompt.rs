@@ -5,6 +5,18 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::{self, Delivery};
 
+// Append after all user content so file, skill and agent offsets stay valid.
+// The versioned marker lets a transcript recover the original text even if the
+// same words occur in the user's own message.
+pub(crate) const SELF_CHECK: &str = "\n\nFor this turn, check your work against the request before replying. Consider relevant edge cases, verify results when permitted, and correct mistakes. Respect the requested scope and output format.";
+
+pub(crate) fn without_self_check<'a>(text: &'a str, metadata: &Value) -> &'a str {
+    if metadata["selfCheck"] == 1 {
+        return text.strip_suffix(SELF_CHECK).unwrap_or(text);
+    }
+    text
+}
+
 /// A prompt to send. With `id` (see [`message_id`]) the server's user message takes that id,
 /// so a local copy shown before the server's arrives is replaced rather than doubled.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -21,6 +33,9 @@ pub struct Prompt {
     /// `metadata.displayText`: the text as typed when `text` differs (session mentions go out as
     /// `@session:ses_…` tokens but read as their titles).
     pub display_text: Option<String>,
+    /// Request an in-turn review on ordinary prompts, without changing the draft.
+    #[serde(default)]
+    pub self_check: bool,
     /// Files the server reads by path, which reach the model as `Attached file:` lines in
     /// `text` and the message view through `metadata.attachments`.
     pub attachments: Vec<PathAttachment>,
@@ -184,7 +199,11 @@ impl Prompt {
         }
         let display = self.display_text.as_ref().filter(|d| **d != self.text);
         let mut metadata = serde_json::Map::new();
-        if display.is_some() || !self.attachments.is_empty() || !self.comments.is_empty() {
+        if self.self_check {
+            body["text"] = format!("{}{SELF_CHECK}", self.text).into();
+            metadata.insert("selfCheck".into(), 1.into());
+        }
+        if self.self_check || display.is_some() || !self.attachments.is_empty() || !self.comments.is_empty() {
             // Desktop reads `displayText` only beside a `comments` list.
             let attachments: Vec<Value> =
                 self.attachments.iter().filter(|a| !a.is_knowledge_snapshot()).map(|a| serde_json::json!({ "name": a.name, "mime": a.mime, "path": a.path })).collect();

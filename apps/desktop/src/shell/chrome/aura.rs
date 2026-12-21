@@ -1,8 +1,5 @@
-//! The prompt's aura: a Rune effect drawn into the composer's effect slot (`stories::editor`). The
-//! slot's mark says which slot it is; its data says which effect (`AURA_STYLES`, by index), the
-//! colour, intensity and radius the playground set. Nothing is built while no aura is shown.
-
-use std::cell::Cell;
+//! The composer's purple aura and Playground previews. Each window owns its
+//! own render state so an idle or reduced-motion window can stop drawing.
 
 use rune::compose::Frame;
 use rune::render::{EffectSite, KIND_EFFECT};
@@ -12,28 +9,34 @@ use rune_fx::*;
 use crate::App;
 
 pub const MARK: u32 = 0x4155 << 16;
-
-thread_local! {
-    static SHOWN: Cell<bool> = const { Cell::new(false) };
-}
-
-/// The composer's aura is on screen: the window keeps drawing frames for it.
-pub fn set_shown(on: bool) {
-    SHOWN.with(|s| s.set(on));
-}
-
-fn shown() -> bool {
-    SHOWN.with(Cell::get)
-}
+pub const PURPLE: u32 = MARK | 1;
 
 pub fn is_mark(mark: u32) -> bool {
-    mark == MARK
+    matches!(mark, MARK | PURPLE)
 }
 
 #[derive(Default)]
 pub struct AuraGfx {
     fx: Option<Cache>,
-    at: Vec<u32>,
+    frame: AuraFrame,
+}
+
+#[derive(Default)]
+enum AuraFrame {
+    #[default]
+    Hidden,
+    Still(Vec<u32>),
+    Moving(Vec<u32>),
+}
+
+impl AuraFrame {
+    fn step(&mut self, slots: Vec<u32>, reduced: bool) {
+        *self = match (slots.is_empty(), reduced) {
+            (true, _) => Self::Hidden,
+            (_, true) => Self::Still(slots),
+            _ => Self::Moving(slots),
+        };
+    }
 }
 
 struct Cache {
@@ -44,34 +47,47 @@ struct Cache {
 
 impl AuraGfx {
     pub fn draws_own(&self) -> bool {
-        shown()
+        !matches!(self.frame, AuraFrame::Hidden)
     }
 
     pub fn animating(&self) -> bool {
-        shown()
+        matches!(self.frame, AuraFrame::Moving(_))
     }
 
     /// Builds this frame's aura layers. False when no aura slot is on screen.
     pub fn prepare(&mut self, f: &mut Frame<'_, App>) -> bool {
-        let t = f.rt.t as f32;
+        let reduced = *f.rt.state.appearance_state.reduced_motion;
+        let t = if reduced { 0.0 } else { f.rt.t as f32 };
         let mut at: Vec<u32> = Vec::new();
         let mut layers: Vec<FxLayer> = Vec::new();
         let mut placements: Vec<FxSlot> = Vec::new();
         for (n, i) in f.rt.instances.iter().enumerate() {
             let mark = (i.border[0] as u32 & 0xFFFF) | (i.border[1] as u32 & 0xFFFF) << 16;
-            if i.params[1] != KIND_EFFECT || mark != MARK {
+            if i.params[1] != KIND_EFFECT || !is_mark(mark) {
                 continue;
             }
             let k = i.params[3];
             let [x, y, w, h] = i.rect.map(|v| v / k);
             let r = i.radii.iter().fold(0.0f32, |a, v| a.max(v.abs())) / k;
-            let Some(l) = layer(i.uv, Shape::rounded(x, y, w, h, r), t) else { continue };
+            let shape = Shape::rounded(x, y, w, h, r);
+            let l = if mark == PURPLE {
+                let dark = i.uv[0] > 0.5;
+                Fx::glow(GlowParams {
+                    style: GlowStyle::Aura, color: rgb(i.uv[1] as u32), core: rgb(0xc16aff),
+                    third: rgb(0x7744ee), intensity: i.uv[2], radius: i.uv[3], inner: 0.14,
+                    occlusion: if dark { 0.5 } else { 1.0 }, hot: if dark { 0.29 } else { 0.0 },
+                    aura_speed: 0.085, rim_width: 0.6, breathe: 0.08, breathe_period: 4.2,
+                    ..Default::default()
+                }).on(shape).at(t)
+            } else {
+                let Some(l) = layer(i.uv, shape, t) else { continue };
+                l
+            };
             at.push(n as u32);
             layers.push(l);
             placements.push(FxSlot::default().scale(k).clip(i.clip, i.fade));
         }
-        SHOWN.with(|s| s.set(!layers.is_empty()));
-        self.at = at;
+        self.frame.step(at, reduced);
         if layers.is_empty() {
             return false;
         }
@@ -92,7 +108,8 @@ impl AuraGfx {
     /// Draws the aura slot `site` into the open pass.
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, site: &EffectSite<'_>) {
         let Some(cache) = &self.fx else { return };
-        let Some(k) = self.at.iter().position(|n| *n == site.index) else { return };
+        let (AuraFrame::Still(at) | AuraFrame::Moving(at)) = &self.frame else { return };
+        let Some(k) = at.iter().position(|n| *n == site.index) else { return };
         cache.fx.draw_layer_in(pass, site.format, site.origin, k);
     }
 }

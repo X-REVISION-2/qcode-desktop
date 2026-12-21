@@ -7,6 +7,7 @@ const plugin = require("@opencode/plugin");
 const limits = require("./limits");
 const machine = require("./machine");
 const view = require("./view");
+const overview = require("./overview");
 
 // Canonical palette slot matching the former `commands::order::USAGE_VIEW`.
 const PALETTE_ORDER = 560;
@@ -19,6 +20,8 @@ module.exports = plugin.defineWindow((ctx) => {
     const Server = ctx.GetService("Server");
     const Servers = ctx.GetService("Servers");
     const Dialog = ctx.GetService("Dialog");
+    const Popover = ctx.GetService("Popover");
+    const weeklyProvider = ctx.GetService("Store").Value("weeklyProvider", {});
     const Commands = ctx.GetService("Commands");
     const System = ctx.GetService("System");
     const Theme = ctx.GetService("Theme");
@@ -30,6 +33,9 @@ module.exports = plugin.defineWindow((ctx) => {
     let goPublished = false;
     let modelPickerOpen = false;
     let openState = null;
+    let overviewState = null;
+    let accountVersion = 0;
+    let accountTimer = null;
     let timeoutHandle = null;
     let tickHandle = null;
     let tickDueMs = null;
@@ -242,6 +248,103 @@ module.exports = plugin.defineWindow((ctx) => {
         syncUsage(effect);
     }
 
+    function accountTarget() {
+        return { directory: Composer.Directory(), server: Servers.Current() || undefined };
+    }
+
+    function accountsFor(target) {
+        if (!Server.IsLive()) return { status: "failed", generation: 0 };
+        const query = target.directory ? `?location%5Bdirectory%5D=${Server.EncodeUri(target.directory)}` : "";
+        const result = Server.Resource(`/api/experimental/usage/accounts${query}`, accountVersion, false, { server: target.server });
+        // Keep the previous successful reading on screen while a fresh one is loading.
+        if (result.status !== "error" && Array.isArray(result.json?.data))
+            return { status: "ready", generation: result.generation, value: result.json.data };
+        return { status: result.status === "loading" ? "loading" : "failed", generation: result.generation };
+    }
+
+    function refreshAccounts() {
+        accountVersion += 1;
+        changed.Fire();
+    }
+
+    function scheduleAccountRefresh() {
+        accountTimer = task.delay(120, () => {
+            accountTimer = null;
+            if (Server.IsLive()) refreshAccounts();
+            scheduleAccountRefresh();
+        });
+    }
+
+    function preference(target) {
+        const saved = weeklyProvider.Get()[target.server || ""];
+        return typeof saved === "string" ? { provider: saved } : saved || {};
+    }
+
+    function selectedProvider(providers, target) {
+        if (!providers.length) return undefined;
+        const saved = preference(target).provider;
+        const chosen = providers.find((item) => item.id === saved)
+            || providers.find((item) => item.account.active && item.account.integrationID === saved);
+        if (chosen) return chosen;
+        const model = Composer.Model();
+        const entry = model && Models.List().find((item) => item.providerId === model.providerId && item.modelId === model.modelId);
+        const current = providers.find((item) => item.account.active && item.account.integrationID === (entry?.integration || model?.providerId));
+        return (overview.selectMetric(current) ? current : providers.find((item) => overview.selectMetric(item))) || current || providers[0];
+    }
+
+    function quotaItem() {
+        const target = accountTarget();
+        const accounts = accountsFor(target);
+        const quota = accounts.status === "ready" ? selectedProvider(overview.quotaProviders(accounts.value), target) : undefined;
+        if (!quota) return { label: "Usage", title: accounts.status === "loading" ? "Checking usage" : "Choose usage provider", progress: {} };
+        const metric = overview.selectMetric(quota, preference(target).metric);
+        const title = metric ? `${overview.metricName(metric.meter)} · ${Math.round(metric.remaining)}% left` : "Usage unavailable";
+        return {
+            label: quota.account.label,
+            title: `${quota.account.provider}${quota.detail ? ` · ${quota.detail}` : ""} · ${title}`,
+            progress: { provider: quota.account.integrationID, ...(metric ? { percentage: metric.remaining } : {}) },
+        };
+    }
+
+    function saveSelection(target, provider, metric) {
+        weeklyProvider.Set({ ...weeklyProvider.Get(), [target.server || ""]: { provider, metric: metric || null } });
+        changed.Fire();
+    }
+
+    function openProviderMenu() {
+        if (!Popover.IsOpen("weekly-provider")) refreshAccounts();
+        Popover.Toggle({ id: "weekly-provider", anchorKey: "plugin-titlebar-usage.account-quota", side: "bottom", align: "end", gap: 6 });
+    }
+
+    function loadOverview() {
+        const state = { target: accountTarget(), stats: { status: "loading" } };
+        overviewState = state;
+        refreshAccounts();
+        const finish = (value) => {
+            if (overviewState !== state) return;
+            state.stats = value == null ? { status: "failed" } : { status: "ready", value };
+            changed.Fire();
+        };
+        if (!Server.IsLive()) {
+            finish(null);
+            return;
+        }
+        task.spawn(async () => {
+            const from = Math.floor(System.Now() - 30 * 24 * 60 * 60 * 1000);
+            try {
+                const res = await Server.RequestAsync("GET", `/api/experimental/session/stats?from=${from}&tools=none`, null, { timeout: machine.TIMEOUT_S, server: state.target.server });
+                finish(res.ok && Array.isArray(res.json?.data?.models) ? res.json.data.models : null);
+            } catch {
+                finish(null);
+            }
+        });
+    }
+
+    function openOverview() {
+        loadOverview();
+        Dialog.Open("overview");
+    }
+
     function retry() {
         const cur = openState;
         if (cur == null) {
@@ -328,6 +431,31 @@ module.exports = plugin.defineWindow((ctx) => {
 
     let commandReg = null;
     let dialogReg = null;
+    let overviewReg = null;
+    ctx.AddTitlebarItem({ id: "account-quota", alwaysTop: true, show: quotaItem, run: openProviderMenu });
+    ctx.AddPopover({
+        id: "weekly-provider",
+        title: "Usage",
+        render: (v) => {
+            const target = accountTarget();
+            const state = accountsFor(target);
+            const providers = state.status === "ready" ? overview.quotaProviders(state.value) : [];
+            const selected = selectedProvider(providers, target);
+            const metric = overview.selectMetric(selected, preference(target).metric);
+            return v.Memo("usage-provider-menu", `${state.status}:${state.generation}:${weeklyProvider.Version()}:${selected?.id}:${metric?.meter.label}:${Theme.Current().id}:${Theme.IsDark()}`, () =>
+                overview.providerMenu(I18n, state, providers, selected, metric, (id) => {
+                    const provider = providers.find((item) => item.id === id);
+                    const next = overview.selectMetric(provider, id === selected?.id ? metric?.meter.label : undefined);
+                    saveSelection(target, id, next?.meter.label);
+                }, (label) => {
+                    if (!selected) return;
+                    saveSelection(target, selected.id, label);
+                    Popover.Close();
+                }),
+            );
+        },
+    });
+    weeklyProvider.Changed.Connect(() => changed.Fire());
 
     function register() {
         if (commandReg != null) {
@@ -336,15 +464,42 @@ module.exports = plugin.defineWindow((ctx) => {
         if (dialogReg != null) {
             dialogReg.Withdraw();
         }
+        if (overviewReg != null) {
+            overviewReg.Withdraw();
+        }
 
         commandReg = ctx.AddCommand({
             id: "view",
             title: I18n.T("command.usage.view"),
             description: I18n.T("command.usage.view.description"),
+            slash: { name: "usage" },
             order: PALETTE_ORDER,
             enabled: () => Composer.Active(),
-            run: () => {
-                openDialog();
+            run: openOverview,
+        });
+
+        overviewReg = ctx.AddDialog({
+            id: "overview",
+            title: I18n.T("usage.title"),
+            size: "large",
+            layer: "standard",
+            render: (v) => {
+                if (overviewState == null) return null;
+                const accounts = accountsFor(overviewState.target);
+                const state = { ...overviewState, accounts };
+                return v.Memo("usage-overview", `${changed.Version()}:${accounts.status}:${accounts.generation}:${Theme.Current().id}:${Theme.IsDark()}:${I18n.Locale().id}`, () =>
+                    overview.render(I18n, state, {
+                        refresh: loadOverview,
+                        details: () => {
+                            Dialog.Close();
+                            openDialog();
+                        },
+                        external: (url) => System.OpenExternal(url),
+                    }),
+                );
+            },
+            onDismiss: () => {
+                overviewState = null;
             },
         });
 
@@ -438,6 +593,7 @@ module.exports = plugin.defineWindow((ctx) => {
         ensureLimitsForActiveModel();
     });
     Server.Connected.Connect(() => {
+        refreshAccounts();
         for (const k of Object.keys(syncedKeys)) {
             delete syncedKeys[k];
         }
@@ -445,6 +601,7 @@ module.exports = plugin.defineWindow((ctx) => {
         ensureLimitsForActiveModel();
     });
     Server.OnEvent("session.execution.succeeded").Connect((event) => {
+        refreshAccounts();
         const routed = Sessions.Routed();
         if (routed == null) {
             return;
@@ -460,7 +617,15 @@ module.exports = plugin.defineWindow((ctx) => {
             refreshForPicker();
         }
     });
+    Server.OnEvent("session.execution.failed").Connect(refreshAccounts);
+    Server.OnEvent("credential.").Connect(refreshAccounts);
+    Server.OnEvent("integration.updated").Connect(refreshAccounts);
     ensureLimitsForActiveModel();
+    scheduleAccountRefresh();
 
     ctx.Disposing.Connect(closeState);
+    ctx.Disposing.Connect(() => {
+        overviewState = null;
+        cancelHandle(accountTimer);
+    });
 });

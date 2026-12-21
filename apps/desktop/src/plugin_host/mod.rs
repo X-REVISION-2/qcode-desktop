@@ -62,8 +62,8 @@ pub use servers::{
 };
 pub use sources::{Origin, Tier};
 pub use surfaces::{
-    dialog_card, dialog_view_in, draft_composer_after_slots, file_viewer, has_live_settings_section, has_slot,
-    home_main_slots, message_footer_slots, message_footer_version, message_menu_slots, pill_views, popover_view,
+    dialog_card, dialog_view_in, draft_composer_after_slots, file_viewer, has_live_settings_section, has_pinned_titlebar_items, has_slot,
+    home_main_slots, message_footer_slots, message_footer_version, message_menu_slots, pill_views, pinned_titlebar_items, popover_view,
     settings_page, settings_page_actions, settings_page_icon, settings_page_ids, settings_page_key,
     settings_page_title, settings_pages, sidebar_header_slots, sidebar_items, sidebar_section_slots, slot, slot_with, titlebar_items,
     window_overlay_slots,

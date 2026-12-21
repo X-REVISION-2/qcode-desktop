@@ -1,4 +1,5 @@
 use super::*;
+use crate::shell::chrome::particles;
 
 pub(super) const COMPOSER_WIDTH: f32 = 880.0;
 
@@ -24,11 +25,19 @@ pub(crate) fn draft_page(s: &App, p: &Pal, width: f32) -> El {
     let tray = crate::egg::view::composer_part(s, super::draft_location::location(s, p, width));
     let wrap = col().key("draft-composer").w_full().mt(32.0).gap(4.0).child(composer).child(tray).children(crate::egg::view::front(s));
     let after = crate::plugin_host::draft_composer_after_slots(s, p);
+    let infinity = crate::modes::current(s).infinity() || crate::modes::returning(s);
+    let top = above_h.map(|a| 48.0 + a);
+    let wordmark = if infinity {
+        let (stem, weak) = crate::egg::view::letter_colors(p);
+        crate::egg::view::alternate_wordmark(width, top, p.dark, particles::wordmark(particles::WORDMARK, p, stem, weak))
+    } else {
+        crate::egg::view::wordmark(s, p, width, top, p.dark)
+    };
     let content = col()
         .key("draft-content")
         .w_full()
         .max_w(COMPOSER_WIDTH)
-        .child(crate::egg::view::wordmark(s, p, width, above_h.map(|a| 48.0 + a), p.dark))
+        .child(wordmark)
         .child(row().w_full().justify_center().mt(8.0).child(text("Built on OpenCode").font(rune::TextStyle::new(11.0, 400.0)).color(p.muted)))
         .child(crate::egg::view::composer_wrap(s, wrap))
         .children((!after.is_empty()).then(|| col().key("plugin-draft-composer-after").w_full().mt(12.0).gap(8.0).children(after)));
@@ -40,6 +49,7 @@ pub(crate) fn draft_page(s: &App, p: &Pal, width: f32) -> El {
         .key("draft")
         .grow(1.0)
         .w_full()
+        .children(infinity.then(|| particles::field(p, particles::PANE)))
         .children(crate::egg::view::under(s).into_iter().flatten())
         .child(row().key("header").h(48.0).pl(14.0).center_y().window_drag().child(collapsed_slot(s)))
         .child(above)

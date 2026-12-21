@@ -56,6 +56,8 @@ pub(crate) struct WindowChrome {
     pub narrow: bool,
     /// A narrow window keeps its titlebar row along its foot (Settings › Bottom navigation).
     pub bottom: bool,
+    /// A plugin keeps a control in the top bar even when the navigation row is at the foot.
+    pub pinned_top: bool,
     /// The window's own controls sit in a titlebar row every layout keeps: Windows, and Linux
     /// where the window's frame is Rune's.
     pub caption_row: bool,
@@ -63,7 +65,7 @@ pub(crate) struct WindowChrome {
 
 thread_local! {
     static CHROME: Cell<WindowChrome> = const {
-        Cell::new(WindowChrome { lights_end: 0.0, row_h: 0.0, row_pad: 0.0, caption_w: 0.0, hairline: 1.0, layout: TabLayout::Horizontal, narrow: false, bottom: false, caption_row: WINDOWS })
+        Cell::new(WindowChrome { lights_end: 0.0, row_h: 0.0, row_pad: 0.0, caption_w: 0.0, hairline: 1.0, layout: TabLayout::Horizontal, narrow: false, bottom: false, pinned_top: false, caption_row: WINDOWS })
     };
 }
 
@@ -115,7 +117,7 @@ pub(crate) fn saved_mac_titlebar() -> Titlebar {
 /// every zoom: 44pt zoomed out (`44 / min(zoom, 1)` in the shell, as Desktop's), and 44 shell
 /// points zoomed in.
 /// `notch`: the browser reports a top safe area (a phone's status bar or camera housing).
-pub(crate) fn set_chrome(insets: ChromeInsets, zoom: f32, scale: f32, layout: TabLayout, narrow: bool, bottom: bool, notch: bool) {
+pub(crate) fn set_chrome(insets: ChromeInsets, zoom: f32, scale: f32, layout: TabLayout, narrow: bool, bottom: bool, notch: bool, pinned_top: bool) {
     // Rune's own frame on Linux reports the titlebar's height, as Windows' does; a native frame
     // reports none.
     let caption_row = WINDOWS || (cfg!(target_os = "linux") && insets.height > 0.0);
@@ -126,13 +128,14 @@ pub(crate) fn set_chrome(insets: ChromeInsets, zoom: f32, scale: f32, layout: Ta
         // `mobileTopClearance`: `max(8px, min(16px, env(safe-area-inset-top) * 1000))`).
         _ if layout == TabLayout::Horizontal && narrow && !bottom && notch => (TOP_ROW_H + 8.0, TOP_ROW_PAD + 8.0),
         _ if matches!(layout, TabLayout::Horizontal | TabLayout::Projects) => (TOP_ROW_H, TOP_ROW_PAD),
+        _ if pinned_top => (TOP_ROW_H, TOP_ROW_PAD),
         _ => (0.0, 0.0),
     };
     let hairline = scale.floor().max(1.0) / scale;
     // Linux's controls are in the row, so it stays at the window's top: along the foot they
     // would sit over the panels with nothing to move the window by.
     let bottom = narrow && bottom && (WINDOWS || !caption_row);
-    let chrome = WindowChrome { lights_end: insets.leading, row_h, row_pad, caption_w: insets.trailing, hairline, layout, narrow, bottom, caption_row };
+    let chrome = WindowChrome { lights_end: insets.leading, row_h, row_pad, caption_w: insets.trailing, hairline, layout, narrow, bottom, pinned_top, caption_row };
     CHROME.with(|c| c.set(chrome));
 }
 
@@ -147,7 +150,7 @@ impl std::hash::Hash for WindowChrome {
         ]
         .hash(state);
         self.layout.hash(state);
-        [self.narrow, self.bottom, self.caption_row].hash(state);
+        [self.narrow, self.bottom, self.pinned_top, self.caption_row].hash(state);
     }
 }
 
@@ -161,6 +164,7 @@ impl WindowChrome {
     pub fn top(&self) -> f32 {
         match () {
             // A titlebar along the foot leaves the panels' top edge to the window's (`shell.tsx:221`).
+            _ if self.bottom && self.pinned_top => TOP_ROW_H + TOP_INSET,
             _ if self.bottom => 0.0,
             _ if self.row_h > 0.0 && self.row_pad == 0.0 => self.row_h + TOP_INSET_UNDER_ROW,
             _ => self.row_h + TOP_INSET,
@@ -170,7 +174,7 @@ impl WindowChrome {
     /// Where the main area starts (`<main>`, `shell.tsx`): right under the titlebar row, above
     /// the inset the panels keep in it. A plugin's server cover fills it from there.
     pub fn main_top(&self) -> f32 {
-        if self.bottom { 0.0 } else { self.row_h }
+        if self.bottom && self.pinned_top { TOP_ROW_H } else if self.bottom { 0.0 } else { self.row_h }
     }
 
     /// Whether the sidebar opens with its own header line (traffic lights, the toggle's slot).

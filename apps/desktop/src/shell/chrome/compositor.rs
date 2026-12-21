@@ -1,6 +1,5 @@
-//! The window's frame: Rune's own, with what the app paints into effect slots at their places in
-//! it. Office pages (`office::compositor`) and the new-session Easter egg (`egg::gpu`) each own
-//! their marks. A frame with neither on screen is exactly Rune's default frame.
+//! Paint Office pages, the draft game, aura and particles in their own effect
+//! slots. With no effects on screen this stays Rune's default frame.
 
 use rune::compose::Frame;
 
@@ -12,6 +11,7 @@ pub struct AppCompositor {
     office: crate::office::OfficeCompositor,
     egg: crate::egg::gpu::EggGpu,
     aura: super::aura::AuraGfx,
+    particles: super::particles::Particles,
 }
 
 impl rune::Compositor<App> for AppCompositor {
@@ -20,7 +20,7 @@ impl rune::Compositor<App> for AppCompositor {
         if self.office.draws_own() {
             return true;
         }
-        self.egg.draws_own() || self.aura.draws_own()
+        self.egg.draws_own() || self.aura.draws_own() || self.particles.visible()
     }
 
     fn render(&mut self, f: &mut Frame<'_, App>) {
@@ -30,7 +30,8 @@ impl rune::Compositor<App> for AppCompositor {
         let office = false;
         let egg = self.egg.prepare(f);
         let glow = self.aura.prepare(f);
-        if !office && !egg && !glow {
+        self.particles.prepare(f);
+        if !office && !egg && !glow && !self.particles.visible() {
             return f.draw_ui();
         }
         let clear = f.rt.clear_color();
@@ -40,9 +41,12 @@ impl rune::Compositor<App> for AppCompositor {
         let pages = &mut self.office;
         let egg = &mut self.egg;
         let aura = &self.aura;
+        let particles = &mut self.particles;
         f.ui.draw_with(f.encoder, f.target, clear, &mut |pass, site| {
             if super::aura::is_mark(site.mark) {
                 aura.draw(pass, site);
+            } else if super::particles::is_mark(site.mark) {
+                particles.draw(pass, site, device, queue);
             } else if crate::egg::gpu::is_mark(site.mark) {
                 egg.draw(pass, site, queue, device);
             } else {
@@ -57,6 +61,6 @@ impl rune::Compositor<App> for AppCompositor {
         if self.office.animating() {
             return true;
         }
-        self.egg.animating() || self.aura.animating()
+        self.egg.animating() || self.aura.animating() || self.particles.animating()
     }
 }

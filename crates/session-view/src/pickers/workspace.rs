@@ -32,6 +32,15 @@ pub struct WorkspaceAccount {
     pub label: String,
 }
 
+/// Saved credentials for any provider group, with the active connection first.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProviderAccounts {
+    pub name: String,
+    pub active_id: String,
+    pub active_label: String,
+    pub accounts: Vec<WorkspaceAccount>,
+}
+
 /// Data the host supplies for the OpenCode group's header in the model picker.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorkspaceHeaderInfo {
@@ -85,11 +94,13 @@ pub enum HeaderMenu {
     #[default]
     Closed,
     Accounts { active: Option<usize> },
+    ProviderAccounts { provider: String, active: Option<usize> },
     GoUsage { active: Option<usize> },
 }
 
 pub enum HeaderMenuEvent {
     ToggleAccounts,
+    ToggleProviderAccounts(String),
     ToggleGo,
     Close,
 }
@@ -105,7 +116,7 @@ impl HeaderMenu {
 
     pub fn hover(&mut self, index: usize) {
         match self {
-            Self::Accounts { active } | Self::GoUsage { active } => *active = Some(index),
+            Self::Accounts { active } | Self::ProviderAccounts { active, .. } | Self::GoUsage { active } => *active = Some(index),
             Self::Closed => {}
         }
     }
@@ -115,6 +126,8 @@ pub(super) fn dispatch_header_menu<S: PickerHost>(s: &mut S, event: HeaderMenuEv
     let next = match (&s.pickers().header_menu, event) {
         (HeaderMenu::Accounts { .. }, HeaderMenuEvent::ToggleAccounts) => HeaderMenu::Closed,
         (_, HeaderMenuEvent::ToggleAccounts) => HeaderMenu::Accounts { active: None },
+        (HeaderMenu::ProviderAccounts { provider, .. }, HeaderMenuEvent::ToggleProviderAccounts(next)) if provider == &next => HeaderMenu::Closed,
+        (_, HeaderMenuEvent::ToggleProviderAccounts(provider)) => HeaderMenu::ProviderAccounts { provider, active: None },
         (HeaderMenu::GoUsage { .. }, HeaderMenuEvent::ToggleGo) => HeaderMenu::Closed,
         (_, HeaderMenuEvent::ToggleGo) => HeaderMenu::GoUsage { active: None },
         (_, HeaderMenuEvent::Close) => HeaderMenu::Closed,
@@ -249,29 +262,93 @@ fn plan_badge(p: &Pal) -> El {
     row().key("plan-go-wrap").px(2.0).child(pop::badge(p, opencode_i18n::t!("dialog.model.plan.go")))
 }
 
+/// The active connection in a provider group, with a dropdown for its other saved accounts.
+pub(super) fn provider_account_trigger<S: PickerHost>(s: &S, p: &Pal, provider: &str) -> Option<El> {
+    let info = s.picker_provider_accounts(provider)?;
+    let opened = matches!(&s.pickers().header_menu, HeaderMenu::ProviderAccounts { provider: current, .. } if current == provider);
+    let key = provider.to_owned();
+    Some(row().key(format!("model-account-{provider}")).role("button")
+        .label(opencode_i18n::t!("dialog.model.account.title", provider = info.name.as_str(), account = info.active_label.as_str()))
+        .h(20.0).max_w(ACCOUNT_MAX_W).pl(4.0).pr(2.0).gap(4.0).center_y().radius(4.0)
+        .shrink().min_w(0.0).focusable(true).focus_inset(p)
+        .fill(if opened { p.hover } else { rune::Color::TRANSPARENT }).hover(p.hover)
+        .on_press_tx(move |s: &mut S, tx: &mut Tx| {
+            tx.instant();
+            dispatch_header_menu(s, HeaderMenuEvent::ToggleProviderAccounts(key.clone()), tx);
+        })
+        .child(text(info.active_label).font(pop::HEADER).color(p.text).shrink().min_w(0.0).truncate())
+        .child(icon(&ic::CHEVRON_DOWN, 14.0).color(p.icon_muted)))
+}
+
+fn provider_account_menu_surface<S: PickerHost>(p: &Pal, provider: &str, info: &ProviderAccounts, active: Option<usize>) -> El {
+    let mut body = col().key("provider-account-options").w_full().py(MENU.inset);
+    for (index, account) in sorted_accounts(&info.accounts).into_iter().enumerate() {
+        let current = account.id == info.active_id;
+        let provider = provider.to_owned();
+        let id = account.id.clone();
+        let label = account.label.clone();
+        body = body.child(pop::option::<S>(
+            p, MENU, pop::Opt::new(format!("account-{}", account.id), account.label)
+                .role("menuitemradio").checked(current).active(active == Some(index)),
+            move |s: &mut S| s.pickers_mut().header_menu.hover(index),
+            move |s: &mut S, tx: &mut Tx| {
+                dispatch_header_menu(s, HeaderMenuEvent::Close, tx);
+                if !current {
+                    s.picker_activate_provider_account(&provider, &id, &label, tx);
+                }
+            },
+        ));
+    }
+    let count = info.accounts.len();
+    let provider = provider.to_owned();
+    body = body
+        .child(el().key("account-sep").w_full().py(4.0).px(4.0).child(pop::divider(p, "rule")))
+        .child(pop::option::<S>(
+            p, MENU, pop::Opt::new("account-manage", opencode_i18n::t!("dialog.model.account.manage")).active(active == Some(count)),
+            move |s: &mut S| s.pickers_mut().header_menu.hover(count),
+            move |s: &mut S, tx: &mut Tx| {
+                s.pickers_mut().header_menu.close();
+                s.picker_manage_provider_accounts(&provider, tx);
+            },
+        ));
+    pop::surface::<S>(p, MENU, "model-provider-account-menu", opencode_i18n::t!("settings.providers.account.group"))
+        .min_w(200.0).px(MENU.inset).child(body)
+}
+
 /// Popover layer for the active header menu (Account switcher or Go usage meter), rendered above
 /// the model picker dialog so outside clicks and Escape close only this menu (`data-owns-escape`).
 pub(super) fn header_menu_layer<S: PickerHost>(s: &S, p: &Pal) -> Vec<El> {
-    let Some(info) = s.picker_workspace_header() else { return Vec::new() };
-    match s.pickers().header_menu {
+    match &s.pickers().header_menu {
         HeaderMenu::Closed => Vec::new(),
+        HeaderMenu::ProviderAccounts { provider, active } => {
+            let Some(info) = s.picker_provider_accounts(provider) else { return Vec::new() };
+            let scrim = opencode_ui::popover::scrim::<S>(s.knobs(), "provider-account-scrim", |s: &mut S, tx: &mut Tx| {
+                dispatch_header_menu(s, HeaderMenuEvent::Close, tx);
+            });
+            let surface = provider_account_menu_surface::<S>(p, provider, &info, *active);
+            let anchor = format!("model-account-{provider}");
+            let placed = pop::place(s.knobs(), surface, &anchor, Side::Bottom, Align::End, 6.0);
+            vec![scrim, placed]
+        }
         HeaderMenu::Accounts { active } => {
+            let Some(info) = s.picker_workspace_header() else { return Vec::new() };
             if info.accounts.is_empty() {
                 return Vec::new();
             }
             let scrim = opencode_ui::popover::scrim::<S>(s.knobs(), "model-account-scrim", |s: &mut S, tx: &mut Tx| {
                 dispatch_header_menu(s, HeaderMenuEvent::Close, tx);
             });
-            let surface = account_menu_surface::<S>(p, &info, active);
+            let surface = account_menu_surface::<S>(p, &info, *active);
             let placed = pop::place(s.knobs(), surface, "model-dialog-account", Side::Bottom, Align::Start, 6.0);
             vec![scrim, placed]
         }
         HeaderMenu::GoUsage { active } => {
+            let Some(info) = s.picker_workspace_header() else { return Vec::new() };
             let Some(go) = info.go_usage.as_ref() else { return Vec::new() };
             let scrim = opencode_ui::popover::scrim::<S>(s.knobs(), "go-meter-scrim", |s: &mut S, tx: &mut Tx| {
                 dispatch_header_menu(s, HeaderMenuEvent::Close, tx);
             });
-            let surface = go_meter::popover::<S>(p, go, s.picker_now_ms(), active == Some(0));
+            let surface = go_meter::popover::<S>(p, go, s.picker_now_ms(), *active == Some(0));
             let placed = pop::place(s.knobs(), surface, "go-meter-trigger", Side::Bottom, Align::End, 6.0);
             vec![scrim, placed]
         }
@@ -356,7 +433,13 @@ pub(super) fn header_menu_key<S: PickerHost>(s: &mut S, ev: &KeyEvent, tx: &mut 
         }
         Key::Down | Key::Up if ev.mods == Default::default() => {
             let step = if ev.key == Key::Down { 1 } else { -1 };
-            match s.pickers().header_menu {
+            match s.pickers().header_menu.clone() {
+                HeaderMenu::ProviderAccounts { provider, active } => {
+                    let count = s.picker_provider_accounts(&provider).map_or(0, |info| info.accounts.len() + 1);
+                    if count > 0 {
+                        s.pickers_mut().header_menu = HeaderMenu::ProviderAccounts { provider, active: Some(cycle(count, active, step)) };
+                    }
+                }
                 HeaderMenu::Accounts { active } => {
                     let count = s.picker_workspace_header().map_or(0, |i| i.accounts.len()) + 2;
                     if count > 0 {
@@ -377,8 +460,23 @@ pub(super) fn header_menu_key<S: PickerHost>(s: &mut S, ev: &KeyEvent, tx: &mut 
 }
 
 fn activate_lit_menu_item<S: PickerHost>(s: &mut S, tx: &mut Tx) -> bool {
-    match s.pickers().header_menu {
+    match s.pickers().header_menu.clone() {
         HeaderMenu::Closed => false,
+        HeaderMenu::ProviderAccounts { provider, active } => {
+            if let Some(info) = s.picker_provider_accounts(&provider) && let Some(index) = active {
+                if index == info.accounts.len() {
+                    s.pickers_mut().header_menu.close();
+                    s.picker_manage_provider_accounts(&provider, tx);
+                    return true;
+                }
+                let Some(picked) = sorted_accounts(&info.accounts).get(index).cloned() else { return true };
+                dispatch_header_menu(s, HeaderMenuEvent::Close, tx);
+                if picked.id != info.active_id {
+                    s.picker_activate_provider_account(&provider, &picked.id, &picked.label, tx);
+                }
+            }
+            true
+        }
         HeaderMenu::GoUsage { active } => {
             if active.is_some() {
                 s.pickers_mut().header_menu.close();

@@ -128,7 +128,10 @@ fn build_about_page<H: SettingsHost + 'static>(s: &H, p: &Pal, others: u32, vers
     let illustrator_links: Vec<(String, String)> = ILLUSTRATORS.iter().map(|w| ((*w).to_owned(), profile(w))).collect();
     let ink = p.muted;
     let (stem, weak) = (ink.alpha(ink.a * 0.2), ink.alpha(ink.a * 0.2 * 0.3));
-    let wordmark = wordmark(&s.settings_pages().wordmark.letters, 32.0 / HEIGHT as f32, stem, weak).key("settings-about-wordmark");
+    let wordmark = s.about_wordmark(p)
+        .map(|mark| mark.size(32.0 * (WIDTH / HEIGHT) as f32, 32.0))
+        .unwrap_or_else(|| wordmark(&s.settings_pages().wordmark.letters, 32.0 / HEIGHT as f32, stem, weak))
+        .key("settings-about-wordmark");
     let clipped = |key: &str, glyph: &'static Icon, w: f32, h: f32| el().key(key.to_owned()).size(w, h).clip_soft(0.0).child(icon(glyph, w));
     let content = col()
         .key("settings-about-content")

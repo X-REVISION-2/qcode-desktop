@@ -1,6 +1,6 @@
 {
   "$comment": "The OpenCode plugin contract: the single source of truth for TypeScript plugin declarations (plugins/opencode.d.ts), plugin.toml schema, API docs and the host's Rust decoders. Edit this file, then run `cargo run -p opencode-plugin-spec -- --write`. Type strings use the canonical contract DSL; `integer` is a whole number (JS `number`), `buffer` maps to `Uint8Array`, and `*Async` methods return `Promise<T>`.",
-  "contract": "1.16",
+  "contract": "1.17",
   "versioning": {
     "format": "MAJOR.MINOR",
     "rules": [
@@ -1952,15 +1952,21 @@
       { "name": "open", "type": "(link: Link) -> ()", "doc": "Opens a link `match` accepted." },
       { "name": "exists", "type": "((link: Link) -> boolean)?", "doc": "Whether the target exists, so text renders as a link. It must not read file contents." }
     ] },
+    { "name": "TitlebarProgress", "kind": "record", "rust": true, "doc": "A progress ring in the titlebar.", "fields": [
+      { "name": "percentage", "type": "number?", "doc": "The filled portion of the ring. An omitted percentage shows an unknown value." },
+      { "name": "provider", "type": "string?", "doc": "Provider ID for the logo centered in the ring." }
+    ] },
     { "name": "TitlebarItemView", "kind": "record", "rust": true, "doc": "What a titlebar item shows.", "fields": [
       { "name": "label", "type": "string", "doc": "The visible label." },
       { "name": "title", "type": "string?", "doc": "The accessible name, when it differs from the label." },
       { "name": "icon", "type": "IconName?", "doc": "Its icon. Defaults to a download arrow." },
       { "name": "busy", "type": "boolean?", "doc": "Shows a spinner and disables it." },
-      { "name": "pressed", "type": "boolean?", "doc": "Shows it pressed." }
+      { "name": "pressed", "type": "boolean?", "doc": "Shows it pressed." },
+      { "name": "progress", "type": "TitlebarProgress?", "since": "1.17", "doc": "Shows a progress ring with an optional provider logo." }
     ] },
     { "name": "TitlebarItemSpec", "kind": "record", "rust": true, "official": "TitlebarItem", "doc": "A pill at the titlebar's end.", "fields": [
       { "name": "id", "type": "string", "doc": "Its id within the plugin." },
+      { "name": "alwaysTop", "type": "boolean?", "since": "1.17", "doc": "Keep the item in the top titlebar, including in side tab layouts." },
       { "name": "show", "type": "() -> TitlebarItemView?", "doc": "What it shows, or `null | undefined` to hide it. Called again after `Contribution.Refresh` and after any signal the plugin fires." },
       { "name": "run", "type": "(() -> ())?", "doc": "Runs when the user clicks it." }
     ] },
@@ -2733,6 +2739,7 @@
       { "name": "Focus", "kind": "method", "sig": "() -> ()", "since": "1.14", "doc": "Focuses the active composer input." },
       { "name": "SetModel", "kind": "method", "sig": "(providerId: string, modelId: string, variant: string?) -> ()", "since": "1.14", "doc": "Switches the active composer's selected model and optional variant." },
       { "name": "Agent", "kind": "method", "sig": "() -> string?", "since": "1.16", "doc": "The agent selected in the active session or draft composer." },
+      { "name": "DraftContextJson", "kind": "method", "sig": "() -> string", "since": "1.17", "doc": "Reads the draft text, file references and selected skills as JSON for local context inspection." },
       { "name": "ApplyProfile", "kind": "method", "sig": "(providerId: string, modelId: string, agent: string, variant: string?) -> boolean", "since": "1.16", "doc": "Validates and applies a model, agent and explicit reasoning effort together to the active composer." },
       { "name": "Quotable", "kind": "method", "sig": "() -> boolean", "since": "1.14", "doc": "Whether the active composer can currently accept a quote card." },
       { "name": "AttachQuote", "kind": "method", "sig": "(spec: ComposerQuoteSpec) -> ()", "since": "1.14", "doc": "Attaches a quote card to the active composer." },

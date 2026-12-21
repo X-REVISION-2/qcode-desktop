@@ -237,8 +237,9 @@ fn named_prompt<S: ComposerHost>(s: &S, prompt: El) -> El {
 pub trait ComposerHost: TimelineHost {
     /// Customize a composer component before layout.
     fn composer_component(&self, _name: &str, node: El) -> El { node }
-    /// Optional over-edge decoration for authoring previews.
+    /// Optional over-edge decoration behind the editor and its controls.
     fn composer_aura(&self, _p: &Pal) -> Option<El> { None }
+    fn composer_focus_color(&self, p: &Pal) -> Color { opencode_ui::focus::color(p) }
     fn composer_max_width(&self) -> f32 { crate::style::dock_w() }
     fn composer_prompt_style(&self, font: TextStyle, color: Color) -> (TextStyle, Color) { (font, color) }
     fn composer_edit(&self) -> &TextEdit;
@@ -589,7 +590,7 @@ pub fn composer_in<S: ComposerHost>(s: &S, p: &Pal, scope: &str) -> El {
         let underlay = if s.composer_border_underlay() { box_el.box_shadow(Pal::ring_out(p.bg_base)) } else { box_el };
         let shell = underlay.fill(composer_fill(p)).elevate(p.raised);
         let shell = if face.is_none() && s.composer_edit().focused {
-            shell.border(opencode_ui::focus::WIDTH, opencode_ui::focus::color(p))
+            shell.border(opencode_ui::focus::WIDTH, s.composer_focus_color(p))
         } else {
             shell
         };

@@ -11,22 +11,6 @@ use serde_json::Value;
 use super::*;
 use crate::{ColorSpec, impl_record};
 
-/// One changed file.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[non_exhaustive]
-pub struct DiffFile {
-    /// Its path.
-    pub path: String,
-    /// `added`, `modified`, `deleted` or `renamed`.
-    pub status: String,
-    /// Added lines.
-    pub added: i64,
-    /// Removed lines.
-    pub removed: i64,
-}
-impl_record!(DiffFile, ["path", "status", "added", "removed"], [], []);
-
 /// Which changes to open.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -305,6 +289,18 @@ pub struct PanelTab {
 }
 impl_record!(PanelTab, ["instance", "title", "pinned", "missing", "file", "icon", "transient", "draggable", "fallback", "hidden"], [], []);
 
+/// A progress ring in the titlebar.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct TitlebarProgress {
+    /// The filled portion of the ring. An omitted percentage shows an unknown value.
+    pub percentage: Option<f64>,
+    /// Provider ID for the logo centered in the ring.
+    pub provider: Option<String>,
+}
+impl_record!(TitlebarProgress, ["percentage", "provider"], [], []);
+
 /// What a titlebar item shows.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -320,8 +316,10 @@ pub struct TitlebarItemView {
     pub busy: Option<bool>,
     /// Shows it pressed.
     pub pressed: Option<bool>,
+    /// Shows a progress ring with an optional provider logo.
+    pub progress: Option<TitlebarProgress>,
 }
-impl_record!(TitlebarItemView, ["label", "title", "icon", "busy", "pressed"], [], []);
+impl_record!(TitlebarItemView, ["label", "title", "icon", "busy", "pressed", "progress"], [], []);
 
 /// One row of the menu a composer pill opens.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

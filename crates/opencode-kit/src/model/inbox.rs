@@ -48,7 +48,7 @@ pub fn parse_inbox_item(v: &Value) -> Option<InboxItem> {
         return None;
     }
     let payload = &item["payload"];
-    let mut text = payload["metadata"]["displayText"].as_str().filter(|t| !t.is_empty()).map_or_else(|| s(&payload["text"]), str::to_owned);
+    let mut text = crate::client::rewrite::queued_text(payload);
     // With a presentation (`readPromptPresentation`) it reads as typed, its quotes and the files
     // it names by path showing as cards, even when it holds no words of its own.
     if let Some((display, comments)) = crate::quote::parse_metadata(&payload["metadata"]) {

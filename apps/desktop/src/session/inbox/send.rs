@@ -46,6 +46,7 @@ impl App {
                 return;
             }
             if q.editing().is_some() {
+                if !crate::draft_guard::allow(self, mode) { return; }
                 tx.instant();
                 return self.confirm_queue_edit(alternate);
             }
@@ -121,27 +122,42 @@ impl App {
         if self.run_slash(&wire.text, tx) {
             return;
         }
+        if !crate::draft_guard::allow(self, mode) { return; }
         let command = self.slash_command(&wire.text);
+        // An idle Infinity prompt sets the objective. Normal follow-ups, queued
+        // messages, comments sent on their own, and explicit commands stay intact.
+        let goal = self.live() && crate::modes::current(self).ready() && command.is_none()
+            && !wire.text.is_empty()
+            && !matches!(&*self.route, Route::Session { id, .. } if self.busy(id) || self.steers_waiting(id));
         // Commands take no path attachments or quotes; they wait in the composer for the next prompt.
-        let refs = if command.is_none() { std::mem::take(&mut self.composer_ext.attach.paths) } else { Vec::new() };
         let quotes = if command.is_none() { self.kernel.slots.get(&crate::quote::QUOTE).quotes() } else { Vec::new() };
+        let text = match &command {
+            Some((_, args)) => args.clone(),
+            None => opencode_kit::quote::model_text(&attachments::path_lines(&wire.text, &self.composer_ext.attach.paths), &quotes),
+        };
+        if goal && !crate::modes::validate(self, &text) { return; }
+        let refs = if goal { self.composer_ext.attach.paths.clone() }
+            else if command.is_none() { std::mem::take(&mut self.composer_ext.attach.paths) } else { Vec::new() };
         // A file comment attaches its lines (`request.ts:186-207`), before the file context.
         let directory = self.composer_directory();
         let commented = quotes.iter().filter_map(|c| c.file()).map(|f| {
             let (a, b) = f.lines.unwrap_or((0, 0));
             crate::mentions::context_input(&directory, &f.path, a, b)
         });
-        let context: Vec<_> = if command.is_none() { commented.chain(crate::add_selection::take(self)).collect() } else { Vec::new() };
-        let text = match &command {
-            Some((_, args)) => args.clone(),
-            None => opencode_kit::quote::model_text(&attachments::path_lines(&wire.text, &refs), &quotes),
-        };
+        let context: Vec<_> = if command.is_none() {
+            let inputs = commented.chain(crate::add_selection::inputs(self, &directory)).collect();
+            if !goal { self.composer_ext.attach.context.clear(); }
+            inputs
+        } else { Vec::new() };
         // A prompt of only quotes leaves from its first quote's chip; any other from its words.
         let from = match self.kernel.slots.get(&crate::quote::QUOTE).items.first() {
             Some(q) if wire.display.trim().is_empty() => format!("{}/card/title", crate::quote_cards::chip_key(q.key)),
             _ => "prompt".to_owned(),
         };
         let (agent, model) = self.picked_choice();
+        if let Route::Session { id, .. } = (*self.route).clone() && model.is_some() {
+            crate::modes::hold_effort(self, &id);
+        }
         // The server's user message takes this id, so it replaces the local copy below.
         let prompt = Prompt {
             id: Some(opencode_kit::client::message_id()),
@@ -150,6 +166,7 @@ impl App {
             agents: wire.agents,
             skills: wire.skills,
             display_text: Some(wire.display.clone()),
+            self_check: command.is_none() && crate::modes::current(self).mode == crate::modes::Mode::Ultra,
             delivery: None,
             attachments: refs,
             command: command.map(|(name, _)| name),
@@ -163,6 +180,7 @@ impl App {
         if let Route::Session { id, .. } = (*self.route).clone() {
             crate::surfaces::browser::rpc::person_came(self, &id);
         }
+        if goal { return crate::modes::start(self, prompt, tx); }
         if prompt.command.is_some() {
             return self.send_command(prompt, alternate, tx);
         }

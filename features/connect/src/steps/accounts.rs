@@ -134,6 +134,7 @@ pub(super) fn view<H: ConnectHost + 'static>(s: &H, p: &Pal) -> El {
         }
         if *action == AccountAction::Renaming(a.id.clone()) {
             let credential = a.id.clone();
+            let save_credential = credential.clone();
             // `account-name.tsx`'s InlineInput is `dir="auto"`.
             let field = TextInput::new(&o.rename)
                 .label(opencode_i18n::t!("settings.providers.account.name"))
@@ -152,10 +153,15 @@ pub(super) fn view<H: ConnectHost + 'static>(s: &H, p: &Pal) -> El {
                     .min_h(28.0)
                     .pl(24.0)
                     .pr(8.0)
+                    .gap(4.0)
                     .center_y()
                     .radius(6.0)
                     .fill(p.hover)
-                    .child(field),
+                    .child(field.grow(1.0).shrink().min_w(0.0))
+                    .child(ui::button(opencode_i18n::t!("common.cancel"), ButtonVariant::GhostMuted)
+                        .on_press_tx(|s: &mut H, tx: &mut Tx| crate::connect_event(s, Event::RenameClosed, tx)).build(kit(p)))
+                    .child(ui::button(opencode_i18n::t!("common.save"), ButtonVariant::Neutral)
+                        .on_press_tx(move |s: &mut H, tx: &mut Tx| rename_account(s, &save_credential, tx)).build(kit(p))),
             );
             continue;
         }

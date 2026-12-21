@@ -254,6 +254,12 @@ impl SettingsHost for App {
         }
     }
 
+    fn about_wordmark(&self, p: &Pal) -> Option<El> {
+        use crate::shell::chrome::particles;
+        (crate::modes::current(self).infinity() || crate::modes::returning(self)).then(||
+            particles::wordmark(particles::ABOUT, p, p.muted.alpha(0.2), p.muted.alpha(0.06)))
+    }
+
     fn on_wordmark_tick(&mut self, now: f64, letters: &str) {
         trace_about_wordmark(now, letters);
     }
@@ -284,6 +290,10 @@ impl SettingsHost for App {
 
     fn open_connect(&mut self, provider: Option<&str>, from_settings: bool, tx: &mut Tx) {
         App::open_connect(self, provider, from_settings, tx);
+    }
+
+    fn open_connect_accounts(&mut self, provider: &str, tx: &mut Tx) {
+        App::open_connect_accounts(self, provider, true, tx);
     }
 
     fn models(&self) -> &[Model] {

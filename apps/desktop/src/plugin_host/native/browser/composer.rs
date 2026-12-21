@@ -103,6 +103,10 @@ pub fn composer(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> 
         let text = with_app("Composer.Text", |app| Ok(app.composer.text.clone()))?;
         Ok(ctx.new_str(&text))
     });
+    method(ctx, obj, "DraftContextJson", |ctx, _| {
+        let json = with_app("Composer.DraftContextJson", |app| Ok(crate::draft_guard::payload(app).to_string()))?;
+        Ok(ctx.new_str(&json))
+    });
     method(ctx, obj, "SetText", |ctx, args| {
         let text = arg_str(ctx, args, 0)?;
         with_app("Composer.SetText", |app| {

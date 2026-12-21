@@ -1,4 +1,12 @@
 {
+  "rune.settings.behavior.title": "Agent behavior",
+  "rune.settings.behavior.qcode": "qcode (default)",
+  "rune.settings.behavior.claude": "Claude · Explain tradeoffs",
+  "rune.settings.behavior.codex": "Codex · Implement and verify",
+  "rune.settings.behavior.gemini": "Gemini · Map dependencies",
+  "rune.settings.behavior.description": "Choose how qcode approaches tasks across projects on this server. Your model and permissions stay the same.",
+  "rune.settings.behavior.error": "Couldn’t confirm the behavior setting. Check that the server supports agent behavior and try again.",
+  "rune.settings.behavior.saving": "Saving…",
   "knowledge.title": "Knowledge Graph",
   "knowledge.open": "Open Knowledge Graph",
   "knowledge.saveSelection": "Save selection as a memory",

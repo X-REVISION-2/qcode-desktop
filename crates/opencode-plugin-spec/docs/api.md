@@ -1,4 +1,4 @@
-# OpenCode plugin API reference (contract 1.16)
+# OpenCode plugin API reference (contract 1.17)
 
 > Generated from crates/opencode-plugin-spec/contract.json by `cargo run -p opencode-plugin-spec -- --write`. Do not edit. For a walkthrough, read [Writing a plugin](writing-a-plugin.md).
 
@@ -6,7 +6,7 @@ Contents: [Versioning](#versioning) · [Modules and globals](#modules-and-global
 
 ## Versioning
 
-Contract versions are `MAJOR.MINOR`. This is contract `1.16`.
+Contract versions are `MAJOR.MINOR`. This is contract `1.17`.
 
 - A plugin names the contract it targets in plugin.toml: `contract = "1.0"`.
 - Minor versions (1.1, 1.2, …) only add: new optional properties on `ui.*` nodes and specs, new semantic tokens (each with a 1.0 fallback token), new services, methods, signals, contribution kinds and enum values. A plugin that targets 1.0 runs unchanged on every 1.x host.
@@ -511,6 +511,7 @@ The active session's or draft's composer. Halves: window.
 | `.Focus` | `() => void` | Focuses the active composer input. Since 1.14. |
 | `.SetModel` | `(providerId: string, modelId: string, variant?: string) => void` | Switches the active composer's selected model and optional variant. Since 1.14. |
 | `.Agent` | `() => string \| null` | The agent selected in the active session or draft composer. Since 1.16. |
+| `.DraftContextJson` | `() => string` | Reads the draft text, file references and selected skills as JSON for local context inspection. Since 1.17. |
 | `.ApplyProfile` | `(providerId: string, modelId: string, agent: string, variant?: string) => boolean` | Validates and applies a model, agent and explicit reasoning effort together to the active composer. Since 1.16. |
 | `.Quotable` | `() => boolean` | Whether the active composer can currently accept a quote card. Since 1.14. |
 | `.AttachQuote` | `(spec: ComposerQuoteSpec) => void` | Attaches a quote card to the active composer. Since 1.14. |
@@ -4144,6 +4145,15 @@ Opens local links it matches. The matching handler with the highest priority win
 | `open` | `(link: Link) => void` | Opens a link `match` accepted. |
 | `exists` | `((link: Link) => boolean) \| undefined` | Whether the target exists, so text renders as a link. It must not read file contents. |
 
+### TitlebarProgress
+
+A progress ring in the titlebar.
+
+| Field | Type | Description |
+|---|---|---|
+| `percentage` | `number \| undefined` | The filled portion of the ring. An omitted percentage shows an unknown value. |
+| `provider` | `string \| undefined` | Provider ID for the logo centered in the ring. |
+
 ### TitlebarItemView
 
 What a titlebar item shows.
@@ -4155,6 +4165,7 @@ What a titlebar item shows.
 | `icon` | `IconName \| undefined` | Its icon. Defaults to a download arrow. |
 | `busy` | `boolean \| undefined` | Shows a spinner and disables it. |
 | `pressed` | `boolean \| undefined` | Shows it pressed. |
+| `progress` | `TitlebarProgress \| undefined` | Shows a progress ring with an optional provider logo. Since 1.17. |
 
 ### TitlebarItemSpec
 
@@ -4163,6 +4174,7 @@ A pill at the titlebar's end. Desktop's plugin API calls it `TitlebarItem`.
 | Field | Type | Description |
 |---|---|---|
 | `id` | `string` | Its id within the plugin. |
+| `alwaysTop` | `boolean \| undefined` | Keep the item in the top titlebar, including in side tab layouts. Since 1.17. |
 | `show` | `() => TitlebarItemView \| null \| undefined` | What it shows, or `null \| undefined` to hide it. Called again after `Contribution.Refresh` and after any signal the plugin fires. |
 | `run` | `(() => void) \| undefined` | Runs when the user clicks it. |
 

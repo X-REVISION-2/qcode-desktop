@@ -232,45 +232,7 @@ pub use super::slots::{
     window_overlay_slots,
 };
 
-/// Titlebar items: each plugin's `show()` answer as a [`titlebar_pill`](super::titlebar_pill),
-/// in the titlebar or, `vertical`, the sidebar's footer.
-fn titlebar_pills(app: &App, p: &Pal, vertical: bool) -> Vec<El> {
-    let found = each::<(), _>(app, |c| c.titlebar_items.iter().map(|t| (t.key, t.f("show").cloned(), t.f("run").cloned())).collect());
-    want_asleep(app, &found, false);
-    found
-        .into_iter()
-        .filter_map(|(i, (key, show, run))| {
-            let script = app.plugins.list[i].adopted_script()?;
-            let view: opencode_plugin_spec::TitlebarItemView = cx::enter(app, || script.eval_fn(show.as_ref()?, &[]).ok())?.decode().ok()?;
-            let plugin = app.plugins.list[i].manifest.id.as_str();
-            let icon = view.icon.as_deref().map_or(&super::titlebar_pill::DOWNLOAD, |name| crate::plugin_host::icons::resolve(plugin, name));
-            let pill = super::titlebar_pill::Pill { key, label: view.label, title: view.title, icon, busy: view.busy == Some(true) };
-            let press = run.map(|run| move |s: &mut App, tx: &mut Tx| commands::spawn(s, i, &run, &[], tx));
-            Some(super::titlebar_pill::view(app, p, vertical, pill, press))
-        })
-        .collect()
-}
-/// Titlebar items at the trailing end of the horizontal titlebar row (`WindowTitlebar::trailing`),
-/// including narrow windows regardless of tab layout (`shell.tsx:61`, `titlebar.tsx:1049-1053`).
-/// In wide side tabs and the inbox, they belong in the sidebar's footer ([`sidebar_items`]).
-pub fn titlebar_items(app: &App, p: &Pal) -> Option<El> {
-    let chrome = crate::view::chrome();
-    if chrome.row_h <= 0.0 || chrome.layout != crate::layout_state::TabLayout::Horizontal {
-        return None;
-    }
-    let items = titlebar_pills(app, p, false);
-    if items.is_empty() {
-        return None;
-    }
-    Some(row().key("plugin-titlebar-items").gap(6.0).center_y().no_window_drag().children(items))
-}
-
-/// The sidebar's footer of titlebar items, in side tabs and the inbox (`vertical-tabs-footer`):
-/// 8 under the list, a column of pills.
-pub fn sidebar_items(app: &App, p: &Pal) -> Option<El> {
-    let items = titlebar_pills(app, p, true);
-    (!items.is_empty()).then(|| col().key("vertical-tabs-footer").mt(8.0).w_full().items_start().children(items))
-}
+pub use super::titlebar_pill::{has_pinned_titlebar_items, pinned_titlebar_items, sidebar_items, titlebar_items};
 
 /// The pills plugins put in the composer lane after the app's own (`SessionPluginPills`): their
 /// `show()` answer in the lane's capsule; a pill with `renderMenu` opens it as a popover above,

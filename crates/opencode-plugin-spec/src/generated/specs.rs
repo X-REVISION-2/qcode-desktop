@@ -257,8 +257,10 @@ impl_record!(LinkHandlerSpec, ["id", "priority"], ["match", "open", "exists"], [
 pub struct TitlebarItemSpec {
     /// Its id within the plugin.
     pub id: String,
+    /// Keep the item in the top titlebar, including in side tab layouts.
+    pub always_top: Option<bool>,
 }
-impl_record!(TitlebarItemSpec, ["id"], ["show", "run"], []);
+impl_record!(TitlebarItemSpec, ["id", "alwaysTop"], ["show", "run"], []);
 
 /// A pill in the row above a session's composer.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

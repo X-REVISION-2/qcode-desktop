@@ -94,6 +94,16 @@ fn wordmark_row(boxed: El, lifted: bool) -> El {
     row().key("wordmark-row").w_full().justify_center().paint_order(if lifted { 1 } else { 0 }).child(boxed)
 }
 
+/// Keep an alternate mark on exactly the same grid, without mounting the game's grips.
+pub fn alternate_wordmark(width: f32, top: Option<f32>, dark: bool, mark: El) -> El {
+    let geo = rest_geo(width, top, dark);
+    let [x, y, w, h] = geo.logo;
+    let stage = geo.stage();
+    let mark = mark.absolute((stage.x - x) as f32, (stage.y - y) as f32)
+        .size((WIDTH * stage.k) as f32, (HEIGHT * stage.k) as f32);
+    wordmark_row(el().key("wordmark-box").size(w as f32, h as f32).instant_changes().child(mark), false)
+}
+
 /// Centers the wordmark within the draft panel at a whole-point pin pitch.
 pub fn wordmark<H: EggHost + 'static>(s: &H, p: &Pal, width: f32, top: Option<f32>, dark: bool) -> El {
     let WordmarkParts { mut boxed, geo, stage, near, grip, lifted } = wordmark_parts(s, p, width, top, dark);

@@ -8,6 +8,7 @@ use super::*;
 use opencode_i18n::t;
 
 pub(super) mod touch;
+mod mode;
 
 // ---------------------------------------------------------------------------------------------
 // Composer and status bar
@@ -263,6 +264,12 @@ impl ComposerHost for App {
             t!("prompt.placeholder.shell", example = "git status")
         } else if self.composer_busy() || queued {
             t!("ui.promptInput.placeholder.followUp", slash = "/", at = "@")
+        } else if crate::modes::current(self).ready() {
+            if crate::modes::current(self).paused() {
+                "Resume the paused goal above or describe a new one…".into()
+            } else {
+                "Describe a goal for qcode to work toward…".into()
+            }
         } else {
             t!("ui.promptInput.placeholder.normal", slash = "/", at = "@")
         }
@@ -297,10 +304,15 @@ impl ComposerHost for App {
             session_view::style::dock_w()
         }
     }
-    fn composer_aura(&self, _p: &Pal) -> Option<El> {
-        let slot = crate::stories::editor::prompt_aura(self);
-        crate::shell::chrome::aura::set_shown(slot.is_some());
-        slot
+    fn composer_aura(&self, p: &Pal) -> Option<El> {
+        crate::stories::editor::prompt_aura(self).or_else(|| mode::decoration(self, p))
+    }
+    fn composer_focus_color(&self, p: &Pal) -> Color {
+        if crate::modes::current(self).mode == crate::modes::Mode::Standard {
+            opencode_ui::focus::color(p)
+        } else {
+            mode::ink(p)
+        }
     }
     fn composer_editing(&self) -> bool {
         self.queue_editing().is_some()
@@ -316,7 +328,9 @@ impl ComposerHost for App {
     }
     fn composer_toolbar_items(&self, p: &Pal, scope: &str, queues: bool) -> Vec<El> {
         let items = if scope.is_empty() && self.composer_docked_actions() {
-            session_view::pickers::view::triggers(self, p)
+            let mut items = session_view::pickers::view::triggers(self, p);
+            items.push(mode::trigger(self, p, false));
+            items
         } else {
             toolbar_items(self, p, scope, queues)
         };
@@ -504,6 +518,9 @@ fn toolbar_items(s: &App, p: &Pal, scope: &str, queues: bool) -> Vec<El> {
             .flatten()
     };
     out.push(spacer().key("room").h(28.0).min_w(0.0).justify_end().center_y().children(actions));
+    if scope.is_empty() && !s.kernel.slots.get(&crate::add_menu::ADD_MENU).shell() {
+        out.push(mode::trigger(s, p, fold.chevrons));
+    }
     // Shell mode keeps only Exit beside Send (`editor.tsx:491-528`), unless a dictation runs.
     // It goes and comes back at once, so Exit never lands over it; while it shows, it rides the
     // composer's edge as Send does (an instant-changes slot would jump to where it lands).
@@ -532,6 +549,9 @@ fn folds(
         let t = narrow::Toolbar::after(k);
         // The add button and its 2 pt margin, the room, and Send.
         let mut items = vec![30.0, 0.0, 28.0];
+        if scope.is_empty() && !s.kernel.slots.get(&crate::add_menu::ADD_MENU).shell() {
+            items.push(mode::width(s, t.chevrons));
+        }
         if s.kernel.slots.get(&crate::add_menu::ADD_MENU).shell() {
             // Exit and its keys (from 640 wide), 6 in and 6 apart, and 10 before Send.
             let keys = if s.layout.narrow.sm() { 6.0 + narrow::text_w(t!("common.key.esc"), UI_SMALL) + 8.0 } else { 0.0 };

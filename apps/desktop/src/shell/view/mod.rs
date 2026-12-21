@@ -95,7 +95,8 @@ pub fn app(s: &App, cx: &mut Cx<App>) -> El {
     // A phone's notch, status bar and home indicator (a browser's safe area; zero natively).
     let safe = cx.safe_area().map(|inset| inset / *s.zoom);
     session_view::style::set_safe_area(safe);
-    set_chrome(cx.chrome_insets(), *s.zoom, cx.env().scale, layout, narrow, s.settings.mobile_titlebar == crate::settings::TitlebarPosition::Bottom, safe[0] > 0.0);
+    let pinned_top = crate::plugin_host::has_pinned_titlebar_items(s);
+    set_chrome(cx.chrome_insets(), *s.zoom, cx.env().scale, layout, narrow, s.settings.mobile_titlebar == crate::settings::TitlebarPosition::Bottom, safe[0] > 0.0, pinned_top);
     opencode_ui::keycap::set_scale(cx.env().scale);
     session_view::style::set_narrow(narrow);
     session_view::style::set_pointer(cx.hover_none(), cx.touch_controls());
@@ -107,7 +108,10 @@ pub fn app(s: &App, cx: &mut Cx<App>) -> El {
         cx.set_titlebar(if s.window.is_settings() {
             settings_mac_titlebar()
         } else {
-            mac_titlebar(layout, *s.zoom, chrome().bottom)
+            let titlebar_layout = if pinned_top && matches!(layout, crate::layout_state::TabLayout::Vertical | crate::layout_state::TabLayout::Inbox) {
+                crate::layout_state::TabLayout::Projects
+            } else { layout };
+            mac_titlebar(titlebar_layout, *s.zoom, chrome().bottom)
         });
     } else {
         cx.titlebar_height(titlebar_height(*s.zoom));
@@ -301,6 +305,8 @@ fn shell(s: &App, cx: &mut Cx<App>) -> El {
             if chrome().bottom { band.pin(Some(0.0), None, Some(0.0), Some(0.0)) } else { band.pin(Some(0.0), Some(0.0), Some(0.0), None) }
         });
     let (band_below, band) = if switching { (band, None) } else { (None, band) };
+    let pinned_band = (!focused && chrome().bottom && chrome().pinned_top).then(|| crate::plugin_host::pinned_titlebar_items(s, p)).flatten()
+        .map(|items| items.pin(None, Some(2.0), Some(6.0 + inset_r + chrome().caption_w), None));
     // Desktop's `<main>` has `contain: content` (`shell.tsx`), so Chromium rounds its origin to a
     // device pixel on its own and everything in it against that: at 1.875x, 44 pt is 82.5 px and
     // its content sits on the pixel below where its own position would round. What Desktop puts
@@ -370,6 +376,7 @@ fn shell(s: &App, cx: &mut Cx<App>) -> El {
         .child(el().key("drag-inset").pin(Some(0.0), Some(0.0), Some(chrome().caption_w), None).h(chrome().top()).window_drag().unmirrored())
         // The titlebar row before the page, as in Desktop's DOM, so Tab reaches it first.
         .children(band)
+        .children(pinned_band)
         // Toggle review comes next, before the page (`screen.tsx`: its `z-30` row ahead of the
         // chat panel), and paints over the page and the panels after it.
         // It is drawn at the window's level over the session header's slot, and Desktop's is inside the

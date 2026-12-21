@@ -286,6 +286,7 @@ pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
         .key("settings-models")
         .w_full()
         .gap(12.0)
+        .child(super::behavior::section(s, p))
         .child(super::models_title::section(s, p));
     if split.groups.is_empty() && split.free.is_none() {
         let status = if searching {

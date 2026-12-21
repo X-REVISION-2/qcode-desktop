@@ -155,6 +155,10 @@ fn list<S: PickerHost>(s: &S, p: &Pal) -> El {
                 let first_row_key = Some(format!("option-{}", item.key));
                 let h = workspace::lead_header_height(item);
                 list.custom_header(p, key, workspace::lead_header(s, p, info, item, first_row_key), h);
+            } else if let Some(account) = workspace::provider_account_trigger(s, p, &item.group) {
+                list.custom_header(p, key, row().w_full().h(20.0).center_y().px(8.0).gap(6.0)
+                    .child(text(heading.to_owned()).font(pop::HEADER).color(p.faint).grow(1.0).shrink().truncate())
+                    .child(account), 20.0);
             } else {
                 list.header(p, key, heading);
             }
