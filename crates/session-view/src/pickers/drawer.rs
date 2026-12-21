@@ -31,10 +31,16 @@ pub const SHEET: &str = "picker-drawer";
 pub fn layer<S: PickerHost>(s: &S, p: &Pal, win_h: f32) -> Vec<El> {
     let Some(kind) = s.pickers().open() else { return Vec::new() };
     let content = if kind == Kind::Model { models(s, p) } else { menu(s, p, kind) };
-    crate::sheet::sheet(p, SHEET, false, win_h, win_h, content, |s: &mut S, tx: &mut Tx| {
+    let mut layers = crate::sheet::sheet(p, SHEET, false, win_h, win_h, content, |s: &mut S, tx: &mut Tx| {
         tx.instant();
-        s.close_picker(true);
-    })
+        if s.pickers().header_menu.is_open() {
+            super::workspace::dispatch_header_menu(s, super::workspace::HeaderMenuEvent::Close, tx);
+        } else {
+            s.close_picker(true);
+        }
+    });
+    if kind == Kind::Model { layers.extend(super::workspace::header_menu_layer(s, p)); }
+    layers
 }
 
 fn models<S: PickerHost>(s: &S, p: &Pal) -> El {
@@ -71,6 +77,7 @@ fn models<S: PickerHost>(s: &S, p: &Pal) -> El {
     let actions = s.picker_model_actions().into_iter().rev().fold(col().key("picker-drawer-actions").w_full().gap(8.0), |c, a| c.child(action::<S>(p, a)));
     col()
         .key("picker-drawer-models")
+        .on_key(|s: &mut S, ev, tx| super::workspace::header_menu_key(s, ev, tx))
         .w_full()
         .min_h(0.0)
         .gap(8.0)
@@ -107,7 +114,8 @@ fn provider<S: PickerHost>(s: &S, p: &Pal, items: &[Item], selected: &str) -> El
         .gap(4.0)
         .center_y()
         .child(row().size(20.0, 20.0).center().child(icon(&ic::CHEVRON_DOWN, 14.0).color(p.icon_muted)))
-        .child(row().gap(8.0).center_y().children(s.picker_provider_mark(p, mark_id)).child(text(name).font(GROUP).color(p.text)));
+        .child(row().gap(8.0).center_y().grow(1.0).children(s.picker_provider_mark(p, mark_id)).child(text(name).font(GROUP).color(p.text)))
+        .children(super::workspace::provider_account_trigger(s, p, &first.group));
     let n = items.len();
     let card = items.iter().enumerate().fold(
         col().key("card").w_full().radius(8.0).fill(p.layer1).box_shadow(Pal::ring_in(p.border_muted)),

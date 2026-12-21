@@ -325,6 +325,7 @@ pub trait SettingsHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback +
     fn about_info(&self) -> AboutInfo {
         AboutInfo::default()
     }
+    fn about_wordmark(&self, _p: &Pal) -> Option<El> { None }
     /// Optional host-provided random value in `[0, 1)` so About's wordmark can share a seeded
     /// proof-run RNG stream; `None` uses the crate's local xorshift64* stream.
     fn about_random_unit(&self, seed: u64) -> Option<f64> {
@@ -357,6 +358,9 @@ pub trait SettingsHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback +
     }
     fn open_connect(&mut self, provider: Option<&str>, from_settings: bool, tx: &mut Tx) {
         let _ = (provider, from_settings, tx);
+    }
+    fn open_connect_accounts(&mut self, provider: &str, tx: &mut Tx) {
+        self.open_connect(Some(provider), true, tx);
     }
     fn models(&self) -> &[Model] {
         &[]

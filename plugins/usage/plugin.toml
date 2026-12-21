@@ -2,6 +2,9 @@
 id = "usage"
 name = "Usage"
 version = "1.0.0"
-contract = "1.5"
-description = "View your OpenCode Go allowance and Console budgets"
+contract = "1.17"
+description = "View connected account limits, API key budgets and recorded provider usage"
 entry = "init.js"
+
+[[stores]]
+name = "weeklyProvider"

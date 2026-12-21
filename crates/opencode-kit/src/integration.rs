@@ -91,6 +91,8 @@ pub struct Connection {
     pub id: String,
     /// The account's label, or `$NAME` for a variable.
     pub label: String,
+    /// The signed-in identity, when the server can identify it.
+    pub identity: Option<String>,
     /// `key`, `oauth` or `external` for a credential.
     pub method: String,
     /// Set when the connection needs a fresh sign-in.
@@ -250,10 +252,10 @@ fn parse_connection(v: &Value) -> Connection {
     let credential = v["type"].as_str() == Some("credential");
     let status = v["status"].is_object().then(|| ConnectionStatus { message: s(&v["status"], "message").unwrap_or_default(), url: s(&v["status"], "url") });
     if credential {
-        return Connection { credential, id: s(v, "id").unwrap_or_default(), label: s(v, "label").unwrap_or_default(), method: s(v, "method").unwrap_or_default(), status };
+        return Connection { credential, id: s(v, "id").unwrap_or_default(), label: s(v, "label").unwrap_or_default(), identity: s(v, "identity"), method: s(v, "method").unwrap_or_default(), status };
     }
     let name = s(v, "name").unwrap_or_default();
-    Connection { credential, label: format!("${name}"), id: name, method: String::new(), status }
+    Connection { credential, label: format!("${name}"), id: name, identity: None, method: String::new(), status }
 }
 
 pub fn parse_authorization(v: &Value) -> Authorization {

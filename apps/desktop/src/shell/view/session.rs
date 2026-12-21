@@ -4,6 +4,7 @@ mod activity;
 use rune_kit::ScrollBar;
 
 use super::*;
+use crate::shell::chrome::particles;
 
 #[allow(unused_imports)]
 pub(crate) use session_view::timeline::{
@@ -128,6 +129,7 @@ pub(super) fn session_body(s: &App, p: &Pal, id: &str, page: El, with_header: bo
     };
     let timeline = crate::stories::editor::surface(s, crate::stories::editor::TIMELINE, timeline);
     let mut page = page
+        .children((crate::modes::current(s).infinity() || crate::modes::returning(s)).then(|| particles::field(p, particles::PANE)))
         .on_layout_tx(|s: &mut App, r: [f32; 4], tx: &mut Tx| {
             s.kernel.slots.get_mut(&crate::message_nav::MESSAGE_NAV).page = Some(r);
             tx.live_only();

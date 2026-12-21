@@ -17,6 +17,12 @@ use opencode_kit::model::ModelRef;
 pub use session_view::pickers::*;
 
 impl PickerHost for App {
+    fn adjust_effort(&self, model: &mut ModelRef) {
+        crate::modes::adjust_effort(self, model);
+    }
+    fn picked_effort(&mut self) {
+        crate::modes::picked_effort(self);
+    }
     fn pickers(&self) -> &Pickers {
         &self.composer_ext.pickers
     }
@@ -122,6 +128,47 @@ impl PickerHost for App {
             has_go: group.has_go(),
             go_usage: self.plugins.go_usage(),
         })
+    }
+    fn picker_provider_accounts(&self, provider: &str) -> Option<ProviderAccounts> {
+        let integration = self.composer_ext.pickers.provider_integrations.get(provider).map(String::as_str).unwrap_or(provider);
+        let dir = match &*self.route {
+            Route::Session { id, .. } => self.session(id).map(|s| s.directory.as_str()).filter(|d| !d.is_empty()),
+            _ => Some(self.draft_dir()).filter(|d| !d.is_empty()),
+        };
+        let info = self.integrations(dir)?.iter().find(|entry| entry.id == integration)?;
+        let accounts = info.accounts();
+        let active = accounts.first()?;
+        let label = |account: &opencode_kit::integration::Connection| {
+            if accounts.iter().filter(|other| other.label == account.label).count() == 1 {
+                return account.label.clone();
+            }
+            let name = match account.identity.as_deref() {
+                Some(identity) if identity != account.label => format!("{} · {identity}", account.label),
+                _ => account.label.clone(),
+            };
+            if accounts.iter().filter(|other| other.label == account.label && other.identity == account.identity).count() > 1 {
+                let index = accounts.iter().position(|other| other.id == account.id).unwrap_or(0);
+                if index == 0 { format!("{name} · Active") } else { format!("{name} · Saved {}", index + 1) }
+            } else { name }
+        };
+        Some(ProviderAccounts {
+            name: info.name.clone(),
+            active_id: active.id.clone(),
+            active_label: label(active),
+            accounts: accounts.iter().filter(|account| account.status.is_none()).map(|account| WorkspaceAccount {
+                id: account.id.clone(), label: label(account),
+            }).collect(),
+        })
+    }
+    fn picker_activate_provider_account(&mut self, provider: &str, account_id: &str, label: &str, _tx: &mut Tx) {
+        if let Some(info) = self.picker_provider_accounts(provider) {
+            self.activate_provider_account(&info.name, account_id, label);
+        }
+    }
+    fn picker_manage_provider_accounts(&mut self, provider: &str, tx: &mut Tx) {
+        let integration = self.composer_ext.pickers.provider_integrations.get(provider).cloned().unwrap_or_else(|| provider.to_owned());
+        self.close_picker(false);
+        self.open_connect_accounts(&integration, false, tx);
     }
     fn picker_activate_account(&mut self, account_id: &str, label: &str, _tx: &mut Tx) {
         self.activate_provider_account(opencode_i18n::t!("provider.connect.opencode.name"), account_id, label);

@@ -80,6 +80,7 @@ impl App {
             changed = true;
         }
         if ty == "config.updated" {
+            crate::settings::pages::behavior::on_config_updated(self, &server);
             crate::settings::pages::extensions::on_config_updated(self);
             crate::settings::pages::project_extensions::on_updated(self, loc);
         }

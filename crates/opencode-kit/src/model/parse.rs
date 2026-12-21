@@ -165,7 +165,8 @@ pub fn parse_message(m: &Value) -> Option<Message> {
 /// aren't where Desktop puts them (`composer/request.ts`: the quotes before the user's words,
 /// the rest after them; everything after them before opencode#66247). False when it is the
 /// typed text, which the message's mention offsets don't index.
-fn quoted_text(id: &str, text: String, metadata: &Value) -> (String, bool) {
+fn quoted_text(id: &str, mut text: String, metadata: &Value) -> (String, bool) {
+    text.truncate(crate::prompt::without_self_check(&text, metadata).len());
     let Some((display, comments)) = crate::quote::parse_metadata(metadata) else { return (text, true) };
     let refs = crate::mention::path_attachments(metadata).unwrap_or_default();
     if comments.is_empty() && refs.is_empty() {

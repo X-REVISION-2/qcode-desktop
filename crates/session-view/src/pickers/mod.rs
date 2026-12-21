@@ -43,7 +43,7 @@ pub use go_meter::{GoMeterStatus, GoRow, GoUsage, GoWindow, GoWindowKind};
 pub use host::PickerHost;
 pub use hover::ModelHover;
 pub use prefs::ModelPrefs;
-pub use workspace::{CONSOLE_INTEGRATION, WorkspaceAccount, WorkspaceHeaderInfo, WorkspaceRole};
+pub use workspace::{CONSOLE_INTEGRATION, ProviderAccounts, WorkspaceAccount, WorkspaceHeaderInfo, WorkspaceRole};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind { Agent, Model, Effort, Speed, Project }

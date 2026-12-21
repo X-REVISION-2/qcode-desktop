@@ -20,6 +20,10 @@ pub trait PickerHost: ComposerHost {
     /// OpenCode workspace header data (active sign-in accounts, Go badge, Go usage meter) for the
     /// model picker (`opencode#66848`, `opencode#66849`).
     fn picker_workspace_header(&self) -> Option<super::WorkspaceHeaderInfo> { None }
+    /// Saved credentials for a provider group.
+    fn picker_provider_accounts(&self, _provider: &str) -> Option<super::ProviderAccounts> { None }
+    fn picker_activate_provider_account(&mut self, _provider: &str, _account_id: &str, _label: &str, _tx: &mut Tx) {}
+    fn picker_manage_provider_accounts(&mut self, _provider: &str, _tx: &mut Tx) {}
     /// Switches the active OpenCode account from the model picker's account menu (`opencode#66848`).
     fn picker_activate_account(&mut self, _account_id: &str, _label: &str, _tx: &mut Tx) {}
     /// Opens Connect for OpenCode from the model picker (`accounts == false`: Add account;
@@ -115,7 +119,14 @@ pub trait PickerHost: ComposerHost {
         self.with_inherited(Selection { model, agent, effort: Effort::Inherited })
     }
 
+    fn adjust_effort(&self, _model: &mut ModelRef) {}
+    fn picked_effort(&mut self) {}
     fn selection(&self) -> Selection {
+        let mut pick = self.base_selection();
+        self.adjust_effort(&mut pick.model);
+        pick
+    }
+    fn base_selection(&self) -> Selection {
         match self.pickers().selections.get(&self.picker_scope()) {
             Some(pick) => self.with_inherited(pick.clone()),
             None => self.durable(),
@@ -139,7 +150,8 @@ pub trait PickerHost: ComposerHost {
         if let Some((id, info)) = self.picker_subagent() {
             let picked = self.pickers().selections.get(&id);
             let agent = picked.map(|p| p.agent.clone()).unwrap_or(info.agent);
-            let model = picked.map(|p| p.model.clone()).unwrap_or(info.model);
+            let mut model = picked.map(|p| p.model.clone()).unwrap_or(info.model);
+            self.adjust_effort(&mut model);
             return (Some(agent).filter(|a| !a.is_empty()), Some(model).filter(|m| !m.id.is_empty()));
         }
         let scope = self.picker_scope();
@@ -359,7 +371,7 @@ pub trait PickerHost: ComposerHost {
     }
 
     fn apply_selection_for(&mut self, kind: Kind, key: &str) -> bool {
-        let mut selected = self.selection();
+        let mut selected = self.base_selection();
         let session = self.picker_scope();
         let draft = self.picker_draft();
         // An open session's selection owns the effort it shows, whatever is saved or
@@ -462,6 +474,7 @@ pub trait PickerHost: ComposerHost {
             })
             && !pk.last_switched.get(&session).is_some_and(|last| !super::same_model(last, &selected.model));
         if matches_server { pk.selections.remove(&session); } else { pk.selections.insert(session.clone(), selected); }
+        if kind == Kind::Effort || (kind == Kind::Model && pk.staged.contains_key(&pk.standard_key(key))) { self.picked_effort(); }
         self.picker_changed(&session);
         true
     }

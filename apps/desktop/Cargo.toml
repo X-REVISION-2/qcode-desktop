@@ -1,6 +1,6 @@
 [package]
 name = "opencode-desktop"
-version = "1.3.0"
+version = "1.4.0"
 description = "OpenCode (Rune), the native Rune desktop client for OpenCode"
 edition.workspace = true
 license.workspace = true
@@ -37,6 +37,7 @@ knobs = ["rune-knobs/panel"]
 
 [dependencies]
 base64.workspace = true
+bytemuck = { version = "1", features = ["derive"] }
 net-trust = { path = "../../crates/net-trust" }
 url.workspace = true
 browser-policy = { path = "../../crates/browser-policy" }

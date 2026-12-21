@@ -336,7 +336,7 @@ pub fn is_composer_file(file: &Value) -> bool {
 pub fn queued_text(payload: &Value) -> String {
     match payload["metadata"]["displayText"].as_str().filter(|t| !t.is_empty()) {
         Some(t) => t.to_owned(),
-        None => payload["text"].as_str().unwrap_or_default().to_owned(),
+        None => crate::prompt::without_self_check(payload["text"].as_str().unwrap_or_default(), &payload["metadata"]).to_owned(),
     }
 }
 
@@ -348,7 +348,9 @@ pub fn edited_admission(_session: &str, payload: &Value, prompt: &Prompt) -> Val
     let request = prompt.body();
     let text = prompt.display_text.clone().unwrap_or_else(|| prompt.text.clone());
     let display = queued_text(payload);
-    let original = payload["text"].as_str().unwrap_or_default();
+    let raw = payload["text"].as_str().unwrap_or_default();
+    let original = crate::prompt::without_self_check(raw, &payload["metadata"]);
+    let review = &raw[original.len()..];
     let notes = if !display.is_empty() && original.starts_with(&display) { &original[display.len()..] } else { "" };
     let mention = |m: &Value| -> Option<Value> {
         let t = m["text"].as_str()?;
@@ -411,7 +413,7 @@ pub fn edited_admission(_session: &str, payload: &Value, prompt: &Prompt) -> Val
     metadata.insert("attachments".into(), prompt.attachments.iter().filter(|a| !a.is_knowledge_snapshot()).map(|a| json!({ "name": a.name, "mime": a.mime, "path": a.path })).collect());
     // `sessionID` is passed in the URL path only (`packages/protocol/src/groups/session.ts`).
     json!({
-        "text": format!("{}{notes}", request["text"].as_str().unwrap_or_default()),
+        "text": format!("{}{notes}{review}", request["text"].as_str().unwrap_or_default()),
         "files": files,
         "agents": agents,
         "skills": skills,

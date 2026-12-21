@@ -20,7 +20,7 @@ impl opencode_feature_egg::EggHost for App {
     }
 
     fn is_draft_route(&self) -> bool {
-        matches!(&*self.route, Route::Draft(_))
+        matches!(&*self.route, Route::Draft(_)) && !crate::modes::current(self).infinity() && !crate::modes::returning(self)
     }
 
     fn interface_sounds(&self) -> bool {

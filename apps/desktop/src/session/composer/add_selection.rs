@@ -55,8 +55,7 @@ fn chip(p: &Pal, f: &ContextFile) -> El {
     el().key(format!("context-{}:{}-{}", f.path, f.start, f.end)).hover_group().child(card).child(remove)
 }
 
-/// The cards as the next prompt's files, leaving the composer without them.
-pub fn take(s: &mut App) -> Vec<opencode_kit::client::FileInput> {
-    let directory = s.composer_directory();
-    std::mem::take(&mut s.composer_ext.attach.context).iter().map(|f| crate::mentions::context_input(&directory, &f.path, f.start, f.end)).collect()
+/// Read the selected lines without consuming a draft that might still be rejected.
+pub fn inputs<'a>(s: &'a App, directory: &'a str) -> impl Iterator<Item = opencode_kit::client::FileInput> + 'a {
+    s.composer_ext.attach.context.iter().map(move |f| crate::mentions::context_input(directory, &f.path, f.start, f.end))
 }

@@ -517,19 +517,22 @@ fn popular_row<H: SettingsHost + 'static>(p: &Pal, id: &str, name: &str) -> El {
 fn account_menu<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, provider: &str, id: &str, name: &str, integration: Option<&Integration>) -> El {
     let accounts = integration.map(Integration::accounts).unwrap_or_default();
     let active = accounts.first().map(|a| (a.id.clone(), a.label.clone()));
-    if let (Accounts::Renaming { provider: row, credential, field }, Some((active_id, _))) = (&s.settings_pages().accounts, &active)
-        && row == provider
+    if let (Accounts::Renaming { provider: renaming_provider, credential, field }, Some((active_id, _))) = (&s.settings_pages().accounts, &active)
+        && renaming_provider == provider
         && credential == active_id
     {
-        return rune_kit::TextInput::new(field)
+        let input = rune_kit::TextInput::new(field)
             .label(t!("settings.providers.account.name"))
-            .width(Some(240.0))
+            .width(Some(180.0))
             .spellcheck(s.settings().spellcheck)
             .dir(rune::Direction::Auto)
             .on_edit(|s: &mut H| s.settings_pages_mut().account_rename_field_mut())
             .on_submit(|s: &mut H, tx: &mut Tx| step_accounts(s, Event::Submit, tx))
             .on_key(|s: &mut H, ev: &KeyEvent, tx: &mut Tx| rename_key(s, ev, tx))
             .build(kit(p));
+        return row().gap(4.0).center_y().child(input)
+            .child(button(t!("common.cancel"), ButtonVariant::GhostMuted).on_press_tx(|s: &mut H, tx: &mut Tx| step_accounts(s, Event::Cancel, tx)).build(kit(p)))
+            .child(button(t!("common.save"), ButtonVariant::Neutral).on_press_tx(|s: &mut H, tx: &mut Tx| step_accounts(s, Event::Submit, tx)).build(kit(p)));
     }
     let label = active.as_ref().map(|a| a.1.clone()).unwrap_or_default();
     let accounts_anchor = format!("settings-provider-accounts-{provider}");
@@ -554,10 +557,15 @@ fn account_menu<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, provider:
                 .group(t!("settings.providers.account.group"))
                 .items(items)
                 .separator()
-                .item(Item::new("add", t!("settings.providers.account.add")).slot_icon(&ic::PLUS));
+                .item(Item::new("add", t!("settings.providers.account.add")).slot_icon(&ic::PLUS))
+                .item(Item::new("manage", t!("dialog.model.account.manage")));
             let (account_list, add_id, provider_name) = (account_list.clone(), add_id.clone(), provider_name.clone());
             popup::open(s, menu, accounts_anchor_click.clone(), tx, move |s: &mut H, picked, tx| match picked {
                 Some("add") => add_account(s, &add_id, tx),
+                Some("manage") => {
+                    step_accounts(s, Event::Close, tx);
+                    s.open_connect_accounts(&add_id, tx);
+                }
                 Some(raw) => {
                     if let Some(cid) = raw.strip_prefix("acct:")
                         && let Some((_, clabel)) = account_list.iter().find(|(id, _)| id == cid)

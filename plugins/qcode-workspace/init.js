@@ -49,9 +49,9 @@ module.exports = plugin.defineWindow((ctx) => {
         changed.Fire();
     }
 
-    function report(t, title, text, attach) {
+    function report(t, title, text, attach, saveMarkdown = false) {
         bodyEditor.SetText(text);
-        setPanel({ kind: "report", t, title, text, attach });
+        setPanel({ kind: "report", t, title, text, attach, saveMarkdown });
         Dialog.Open("workspace");
     }
 
@@ -272,6 +272,101 @@ module.exports = plugin.defineWindow((ctx) => {
         if (picked) Commands.Run(`qcode-workspace.${picked}`);
     }
 
+    async function draftInfo(t, context) {
+        const draft = JSON.parse(Composer.DraftContextJson());
+        const result = await request(t, context ? "context" : "draft-check", draft);
+        report(t, context ? "Context inspector" : "Draft credential check", [result.text, ...(result.items || []).map((item) => `${item.title}\n${item.description || ""}`)].join("\n\n"), false);
+    }
+
+    async function worktrees(t) {
+        const { items = [] } = await request(t, "worktrees");
+        const picked = await select("Git worktree overview", items.map((item) => option(item.id, item.title, item.description)), undefined, "Filter branches or paths");
+        const item = items.find((entry) => entry.id === picked);
+        if (item) report(t, item.title, item.description || "", false);
+    }
+
+    async function activity(t) {
+        const { items = [] } = await request(t, "activity");
+        const picked = await select("Session activity center", [option("refresh", "Refresh"), ...items.map((item) => option(item.id, item.title, item.description))], "Active and recently completed sessions across projects on this server.", "Filter by session, project or status");
+        if (picked === "refresh") return activity(t);
+        return openItem(t, items.find((item) => item.id === picked));
+    }
+
+    async function scrubExport(t) {
+        const choice = await select("Scrubbed transcript export", [option("safe", "Mask credentials and paths; omit tool output"), option("paths", "Mask credentials; retain paths; omit tool output"), option("tools", "Mask credentials and paths; include tool output")], "Known credential patterns are masked. Review the preview for other sensitive information.");
+        if (choice == null) return;
+        const result = await request(t, "scrub-export", { redactPaths: choice !== "paths", includeTools: choice === "tools" });
+        report(t, "Preview scrubbed Markdown — review before sharing", result.text || "", false, true);
+    }
+
+    async function pins(t) {
+        const { items = [] } = await request(t, "pins");
+        const picked = await select("Pinned Qcode commands", items.map((item) => option(item.id, item.title, item.description)), "Pinned commands appear first.", "Find a command");
+        const item = items.find((entry) => entry.id === picked);
+        if (!item) return;
+        const action = await select(item.title, [...(item.text === "pinned" ? [option("run", "Open command")] : []), option("toggle", item.text === "pinned" ? "Unpin" : "Pin command")]);
+        if (action === "run") return Commands.Run(`qcode-workspace.${item.id}`);
+        if (action === "toggle") { await request(t, "toggle-pin", { id: item.id }); return pins(t); }
+    }
+
+    async function permissions(t) {
+        const { items = [], text } = await request(t, "permission-history");
+        const picked = await select("Permission history", items.map((item) => option(item.id, item.title, item.description)), text, "Find permission or decision");
+        const item = items.find((entry) => entry.id === picked);
+        if (item) report(t, item.title, `${item.description}\nRequest: ${item.text}`, false);
+    }
+
+    async function compare(t) {
+        const { items = [] } = await request(t, "compare-candidates");
+        const picked = await select("Compare with another session", items.map((item) => option(item.id, item.title, item.description)), undefined, "Search project sessions");
+        if (picked == null) return;
+        const result = await request(t, "compare", { id: picked });
+        report(t, "Session comparison", result.text || "", false);
+    }
+
+    async function editTask(t, item) {
+        const title = await Dialog.PromptAsync({ title: "Development task name", initial: item && item.title || "", confirmLabel: "Continue" });
+        if (title == null) return;
+        const query = await Dialog.PromptAsync({ title: "Project-relative working directory", initial: item && item.directory || ".", confirmLabel: "Continue" });
+        if (query == null) return;
+        const text = await Dialog.PromptAsync({ title: "Command to run manually", initial: item && item.text || "", confirmLabel: "Save" });
+        if (text == null) return;
+        await request(t, "save-dev-task", { id: item && item.id, title, query, text });
+        Toast.Success("Development task saved");
+    }
+
+    async function devOutput(t, item) {
+        let result = await request(t, "dev-task-output", { id: item.id });
+        bodyEditor.SetText(result.text || "Waiting for output…");
+        const current = { kind: "dev-output", t, id: item.id, title: `${item.title} · ${result.status || "Ready"}`, text: result.text || "" };
+        setPanel(current); Dialog.Open("workspace");
+        while (panel === current && result.status === "running") {
+            await task.wait(1);
+            if (panel !== current) return;
+            result = await request(t, "dev-task-output", { id: item.id });
+            if (panel !== current) return;
+            current.title = `${item.title} · ${result.status || "Ready"}`;
+            current.text = result.text || "";
+            bodyEditor.SetText(current.text); changed.Fire();
+        }
+    }
+
+    async function devTasks(t) {
+        const { items = [] } = await request(t, "dev-tasks");
+        const picked = await select("Project dev tasks", [option("new", "Save a development command"), ...items.map((item) => option(item.id, item.title, item.description))]);
+        if (picked === "new") return editTask(t);
+        const item = items.find((entry) => entry.id === picked);
+        if (!item) return;
+        const action = await select(item.title, [option("start", "Start task", item.text), option("output", "View live output"), option("stop", "Stop task"), option("edit", "Edit"), option("delete", "Delete")]);
+        if (action === "start" && await Dialog.ConfirmAsync({ title: `Run ${item.title}?`, body: `${item.directory || "."}\n${item.text}`, confirmLabel: "Run" })) {
+            await request(t, "start-dev-task", { id: item.id }); return devOutput(t, item);
+        }
+        if (action === "output") return devOutput(t, item);
+        if (action === "stop") { await request(t, "stop-dev-task", { id: item.id }); Toast.Success("Task stopped"); }
+        if (action === "edit") return editTask(t, item);
+        if (action === "delete" && await Dialog.ConfirmAsync({ title: `Delete ${item.title}?`, destructive: true, confirmLabel: "Delete" })) { await request(t, "delete-dev-task", { id: item.id }); Toast.Success("Task deleted"); }
+    }
+
     async function baseline(t) {
         const result = await request(t, "baseline");
         if (!result.items) {
@@ -358,9 +453,11 @@ module.exports = plugin.defineWindow((ctx) => {
             }
             const check = current.kind === "check";
             const actions = [button("close", "Close", () => Dialog.Close())];
+            if (current.kind === "dev-output") actions.push(button("stop", "Stop task", async () => { try { await request(current.t, "stop-dev-task", { id: current.id }); } catch (err) { notifyError(err); } }, "danger"));
             if (check) actions.push(button("cancel", "Cancel check", async () => { try { await request(current.t, "cancel-check", { id: current.id }); } catch (err) { notifyError(err); } }, "danger"));
             else {
                 actions.push(button("copy", "Copy", () => { System.CopyText(current.text); Toast.Success("Copied"); }));
+                if (current.saveMarkdown) actions.push(button("save-md", "Save Markdown", async () => { try { if (await System.SaveFileAsAsync("qcode-session.md", current.text)) Toast.Success("Markdown saved"); } catch (err) { notifyError(err); } }, "primary"));
                 if (current.attach) actions.push(button("insert", "Insert into composer", () => { try { insert(current.t, current.text); Dialog.Close(); } catch (err) { notifyError(err); } }, "primary"));
             }
             return ui.col({ key: "report", w: "full", h: "full", pad: 16, gap: 12 }, [
@@ -370,6 +467,8 @@ module.exports = plugin.defineWindow((ctx) => {
             ]);
         }),
     });
+
+    ctx.AddTheme({ id: "glacier", name: "Glacier", light: { palette: { neutral: "#eaf3fc", ink: "#192b42", primary: "#256aa1", success: "#227749", warning: "#946018", error: "#b62e45", info: "#256aa1" } }, dark: { palette: { neutral: "#0a1526", ink: "#eef7ff", primary: "#82d5ff", success: "#a4e1bb", warning: "#edc17e", error: "#ff8c9a", info: "#82d5ff", interactive: "#82d5ff" }, overrides: { "syntax-keyword": "#b7a0ff", "syntax-string": "#a4e1bb", "syntax-comment": "#7994ad", "syntax-type": "#a3c9ff", "syntax-variable": "#e2aaf0", "syntax-punctuation": "#d5e7f7" } } });
 
     const commands = [
         ["local-only", "Local-only sessions", (t) => controls(t, false)],
@@ -389,6 +488,15 @@ module.exports = plugin.defineWindow((ctx) => {
         ["labels", "Project session labels", labels],
         ["command-history", "Qcode command history", history],
         ["focus", "Toggle focus mode", () => Commands.Run("qcode.focus-mode")],
+        ["draft-check", "Draft credential check", (t) => draftInfo(t, false)],
+        ["context", "Context inspector", (t) => draftInfo(t, true)],
+        ["worktrees", "Git worktree overview", worktrees],
+        ["activity", "Session activity center", activity],
+        ["scrub-export", "Scrubbed transcript export", scrubExport, true],
+        ["pins", "Pinned Qcode commands", pins],
+        ["permission-history", "Permission history", permissions, true],
+        ["compare", "Compare sessions", compare, true],
+        ["dev-tasks", "Project dev tasks", devTasks],
     ];
     for (const [id, title, run, requiresSession] of commands) {
         ctx.AddCommand({ id, title, group: "Qcode", slash: { name: id }, ...(id === "focus" ? { bind: "mod+alt+z", editable: true } : {}), requiresSession: Boolean(requiresSession), enabled: () => Composer.Active(), run: async () => {

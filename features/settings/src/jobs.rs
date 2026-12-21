@@ -96,6 +96,10 @@ pub enum SettingsRequest {
         value: String,
         previous: String,
     },
+    AgentBehavior {
+        key: ServerKey,
+        change: Option<String>,
+    },
     LoadTitleModel {
         key: ServerKey,
     },
@@ -204,6 +208,10 @@ pub enum SettingsReply {
         key: ServerKey,
         previous: String,
         failed: Option<WireError>,
+    },
+    AgentBehavior {
+        key: ServerKey,
+        result: Result<String, String>,
     },
     TitleModelLoaded {
         key: ServerKey,
@@ -399,6 +407,10 @@ pub fn execute_request(srv: &Server, request: SettingsRequest) -> SettingsReply 
             let failed = srv.write("PATCH", "/api/experimental/config", Some(body)).err();
             SettingsReply::ServerShellSaved { key, previous, failed }
         }
+        SettingsRequest::AgentBehavior { key, change } => {
+            let result = crate::pages::behavior::sync(srv, change.as_deref());
+            SettingsReply::AgentBehavior { key, result }
+        }
         SettingsRequest::LoadTitleModel { key } => {
             let config = srv.get("/api/config").ok();
             let current = config.as_ref().and_then(Value::as_array).map(|entries| extract_global_title_model(entries));
@@ -583,6 +595,10 @@ pub fn apply_reply(host: &mut dyn SettingsHost, reply: SettingsReply, tx: &mut T
             } else {
                 host.on_server_shell_changed(&key);
             }
+        }
+        SettingsReply::AgentBehavior { key, result } => {
+            crate::pages::behavior::settle(host, key, result);
+            tx.instant();
         }
         SettingsReply::TitleModelLoaded { key, current } => {
             if let Some(current) = current {

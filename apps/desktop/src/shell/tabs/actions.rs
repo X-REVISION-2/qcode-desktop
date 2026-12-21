@@ -409,6 +409,7 @@ impl App {
     pub(crate) fn promote_draft(&mut self, id: &str, directory: &str) -> Option<String> {
         let Route::Draft(draft) = (*self.route).clone() else { return None };
         let idx = self.tabs.iter().position(|t| t.id == draft)?;
+        crate::modes::transfer(self, Route::Draft(draft.clone()), Route::here(id.into()));
         if self.tab_layout() == crate::layout_state::TabLayout::Inbox {
             // Inbox keeps no session tabs; drop the draft slot once its session starts (`opencode#66496`).
             self.tabs.remove(idx);
@@ -423,6 +424,7 @@ impl App {
     /// A start failed: session `id`'s tab turns back into draft `draft` in its place (the
     /// promotion's rollback), or comes back at the end while its page is still showing.
     pub(crate) fn demote_session(&mut self, id: &str, draft: &str, directory: &str) {
+        crate::modes::transfer(self, Route::here(id.into()), Route::Draft(draft.into()));
         let back = Tab::draft(draft, directory);
         match self.tabs.iter_mut().find(|t| t.id == id) {
             Some(tab) => *tab = back,
@@ -463,8 +465,8 @@ impl App {
                 *self.gestures.tab_closed_ms = Some(now);
                 crate::undo::offer(self, opencode_i18n::t!("rune.undo.draftClosed"), crate::undo::Undoable::DraftTab { draft: id.clone() });
             }
-            // An empty one just goes.
             TabKind::Draft => {
+                crate::modes::forget(self, &Route::Draft(id.clone()));
                 self.forget_draft_history(&id);
                 let r = self.kernel.slots.get_mut(&crate::restore::RESTORE);
                 r.drafts.remove(&id);

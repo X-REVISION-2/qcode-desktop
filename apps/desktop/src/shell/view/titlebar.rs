@@ -68,6 +68,9 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
         bar = bar.leading(layout_button(p, target));
     }
     if !top {
+        if let Some(items) = crate::plugin_host::titlebar_items(s, p) {
+            bar = bar.trailing(items.mr(if chrome.pinned_top { 0.0 } else { 12.0 }));
+        }
         return Some(crate::stories::editor::part(s, "shell.titlebar", bar.leading(toggle_button(s, p, *s.sidebar_open)).build(crate::palette::kit(p))));
     }
     // `-me-0.5`: the first tab's avatar 10 from Search, past the row's gap and the tab's own inset (#63108).
@@ -111,9 +114,10 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
         None => bar,
     };
     if let Some(items) = crate::plugin_host::titlebar_items(s, p) {
+        let margin = if chrome.pinned_top { 0.0 } else { 12.0 };
         let items = match ui_direction() {
-            rune::Direction::Rtl => items.ml(12.0),
-            _ => items.mr(12.0),
+            rune::Direction::Rtl => items.ml(margin),
+            _ => items.mr(margin),
         };
         bar = bar.trailing(items);
     }
