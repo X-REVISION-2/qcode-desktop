@@ -321,8 +321,9 @@ fn table() -> Vec<Binding> {
         scoped(QuestionBack, "session.question.back", key!("ui.common.back"), Session, view(base::Bind::QuestionBack)),
         scoped(SettingsSearch, "settings.search.focus", key!("settings.search.placeholder"), General, on("mod+f")),
         // The composer's shell mode (`composer/model.ts:579-585`).
-        row(GroupTabs, "tabs.group", key!("rune.sections.new"), Navigation, on("mod+g")),
         row(PromptModeToggle, "prompt.mode.toggle", key!("command.prompt.mode.toggle"), Prompt, on("mod+shift+x")),
+        // Experimental sidebar sections gather selected tabs into a new section.
+        hidden(GroupTabs, "sidebar.sections.new", key!("rune.sections.new"), Navigation, on("mod+g")),
         // The developer Playground uses Rune's shortcut and the native View menu.
         unlisted(Playground, "dev.playground", key!("rune.command.dev.playground"), General, on("mod+shift+d")),
     ];
