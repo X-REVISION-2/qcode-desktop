@@ -68,7 +68,7 @@ fn apply(s: &mut App, id: u64, result: Result<Vec<Model>, String>, tx: &mut Tx) 
     tx.instant();
 }
 
-fn read(server: &Server) -> Result<Vec<Model>, String> {
+pub(in crate::surfaces) fn read(server: &Server) -> Result<Vec<Model>, String> {
     let timeout = Duration::from_secs(15);
     // packages/protocol/src/groups/model.ts defaults to chat unless the model types are explicit.
     let models = server

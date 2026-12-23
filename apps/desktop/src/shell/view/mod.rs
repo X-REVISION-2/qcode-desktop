@@ -91,12 +91,16 @@ pub fn app(s: &App, cx: &mut Cx<App>) -> El {
         *s.layout.narrow.reading.borrow_mut() = reading;
     }
     // A narrow window keeps top tabs' titlebar row in every layout, its tabs in a drawer.
-    let layout = if narrow { crate::layout_state::TabLayout::Horizontal } else { s.tab_layout() };
+    #[cfg(not(target_arch = "wasm32"))]
+    let chat = crate::surfaces::chat::active(s);
+    #[cfg(target_arch = "wasm32")]
+    let chat = false;
+    let layout = if narrow || chat { crate::layout_state::TabLayout::Horizontal } else { s.tab_layout() };
     // A phone's notch, status bar and home indicator (a browser's safe area; zero natively).
     let safe = cx.safe_area().map(|inset| inset / *s.zoom);
     session_view::style::set_safe_area(safe);
     let pinned_top = crate::plugin_host::has_pinned_titlebar_items(s);
-    set_chrome(cx.chrome_insets(), *s.zoom, cx.env().scale, layout, narrow, s.settings.mobile_titlebar == crate::settings::TitlebarPosition::Bottom, safe[0] > 0.0, pinned_top);
+    set_chrome(cx.chrome_insets(), *s.zoom, cx.env().scale, layout, narrow, !chat && s.settings.mobile_titlebar == crate::settings::TitlebarPosition::Bottom, safe[0] > 0.0, pinned_top);
     opencode_ui::keycap::set_scale(cx.env().scale);
     session_view::style::set_narrow(narrow);
     session_view::style::set_pointer(cx.hover_none(), cx.touch_controls());
@@ -155,9 +159,14 @@ pub fn app(s: &App, cx: &mut Cx<App>) -> El {
             crate::stories::page(s, p, st)
         }
         None if s.window.is_settings() => settings_window::shell(s, cx),
+        #[cfg(not(target_arch = "wasm32"))]
+        None if chat => {
+            let bar = titlebar::titlebar(s, p, cx).unwrap_or_else(el);
+            crate::surfaces::chat::page(s, p, cx, bar)
+        }
         None => shell(s, cx),
     };
-    if !models {
+    if !models && !chat {
         inner = inner.children(s.kernel.overlay_dispatcher.render_all(s, cx));
     }
     #[cfg(not(target_arch = "wasm32"))]

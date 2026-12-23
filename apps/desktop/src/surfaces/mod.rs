@@ -1,5 +1,7 @@
 pub mod automations;
 pub mod browser;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod chat;
 pub mod code_view;
 pub mod egg;
 pub mod files;

@@ -118,6 +118,7 @@ module.exports = plugin.defineWindow((ctx) => {
     const Dialog = ctx.GetService("Dialog");
     const Layout = ctx.GetService("Layout");
     const Server = ctx.GetService("Server");
+    const Servers = ctx.GetService("Servers");
     const System = ctx.GetService("System");
     const Store = ctx.GetService("Store");
     const Qr = ctx.GetService("Qr");
@@ -127,6 +128,8 @@ module.exports = plugin.defineWindow((ctx) => {
     // Persists the custom HTTPS pairing address across sessions (`index.ts:8-9`, `opencode#67733`).
     const addressStore = Store.Value("address", { url: null });
     const addressEditor = ctx.CreateEditor("");
+    const computerEditor = ctx.CreateEditor("");
+    computerEditor.Changed.Connect(() => rev.Fire());
     let editing = false;
     let invalid = false;
     let lastKind = "";
@@ -435,6 +438,62 @@ module.exports = plugin.defineWindow((ctx) => {
         );
     }
 
+    function accountRows(rows, view) {
+        const app = api();
+        const account = app && app.account;
+        if (!account) return;
+        const busy = account.phase === "busy" || account.phase === "loading";
+        const send = (action, origin) => app.request("account", { action, origin });
+        if (account.phase === "approve") {
+            rows.push(ui.settingsRow({
+                id: "settings-account", title: "Enter " + account.code + " in your browser",
+                description: "Approve this device with the Google account that owns the other computer.",
+            }, ui.button({ key: "browser", text: "Open browser", onPress: () => System.OpenExternal(account.approval) })));
+            return;
+        }
+        rows.push(ui.settingsRow({
+            id: "settings-account-sharing", title: "Google access to this computer",
+            description: !view.remoteChecked ? "Enable Remote access first." :
+                account.owner ? "Only " + account.owner + " can sign in to this computer with Google." :
+                account.error === "enable" ? "Check your internet connection and try again." :
+                "Sign in with Google to choose who can control this computer and run commands.",
+        }, ui.switch({ key: "account-share", label: "Google access to this computer",
+            checked: !!account.sharing && view.remoteChecked,
+            disabled: busy || view.remoteDisabled || !view.remoteChecked,
+            onChange: event => send(event.checked ? "enable" : "disable") })));
+        if (account.sharing && view.remoteChecked) {
+            rows.push(ui.settingsRow({
+                id: "google-link", title: account.owner ? "Computer link" : "Waiting for Google sign-in",
+                description: account.owner ? "Open this link on the web or paste it into qcode on another device." :
+                    "The private setup link expires after ten minutes.",
+            }, ui.button({ key: "google-link", text: account.owner ? "Copy link" : "Restart setup", disabled: busy,
+                onPress: () => account.owner ? System.CopyText(account.url) : send("enable") })));
+        }
+        rows.push(ui.settingsRow({
+            id: "settings-account", title: "Connect to another computer",
+            description: account.error === "login" ? "Check the link and confirm the computer is online." :
+                "Paste the HTTPS link from Pairing on a computer you trust.",
+        }, ui.button({ key: "google-login", text: "Sign in with Google", disabled: busy || !computerEditor.Text().trim(),
+            onPress: () => send("login", computerEditor.Text().trim()) })));
+        rows.push(ui.col({ key: "google-link-input", w: "full", pb: 16 }, [
+            ui.field({ key: "google-address", editor: computerEditor, w: "full", dir: "ltr", size: "large",
+                label: "Computer link", placeholder: "https://…/qcode/",
+                onSubmit: () => send("login", computerEditor.Text().trim()) }),
+        ]));
+        if (account.clients) {
+            rows.push(ui.settingsRow({
+                id: "settings-account-machines", title: "My computers",
+                description: "Only online computers appear here. Sign out to forget all connections on this device.",
+            }, ui.button({ key: "signout", text: "Sign out", disabled: busy, onPress: () => send("logout") })));
+        }
+        for (const computer of account.machines || []) {
+            rows.push(ui.settingsRow({
+                id: "computer-" + computer.id, title: computer.name, description: "Google · Online",
+            }, ui.button({ key: "open-" + computer.id, text: "Open",
+                onPress: () => Servers.Connect("pairing:" + computer.id) })));
+        }
+    }
+
     function page(v) {
         // The page's state starts on its first draw, which already shows it as the app half's
         // first answers leave it: remote access reading, the display setting known.
@@ -489,6 +548,7 @@ module.exports = plugin.defineWindow((ctx) => {
                 )
             );
         }
+        accountRows(rows, view);
         const section = [ui.settingsList({ key: "pairing-list" }, rows)];
         if (view.remoteError) {
             section.push(ui.text(I18n.T("remote.error"), ALERT));
@@ -806,6 +866,7 @@ module.exports = plugin.defineWindow((ctx) => {
         title: I18n.T("title"),
         description: I18n.T("description"),
         entries: [
+            { id: "settings-account", title: "qcode account", keywords: "google sign in computers remote" },
             { id: "pairing", title: I18n.T("title"), keywords: "pair device qr phone remote" },
             {
                 id: "settings-remote-access",
