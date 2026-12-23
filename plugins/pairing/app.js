@@ -27,8 +27,12 @@ module.exports = plugin.defineApp((ctx) => {
     let calls = 0;
     let provided = null;
 
+    const account = require("./account")(ctx, publish);
+    account.request("status");
+
     function publish() {
         provided = Contracts.Provide("pairing", {
+            account: account.read(),
             screenActive: lock != null,
             results,
             request: (kind, payload) => request(kind, payload),
@@ -82,6 +86,7 @@ module.exports = plugin.defineApp((ctx) => {
                 // environment, matching Desktop's `ctx.cli` (`packages/gui-plugins/src/pairing/main.ts:76-81`).
                 const out = await Process.RunAsync({ program: "opencode", args: all, timeout: effect.timeout });
                 if (out.ok) {
+                    if (args[0] === "start") account.request("status");
                     dispatch({ type: "succeeded", attempt, stdout: (out.stdout || "").trim() });
                     return;
                 }
@@ -116,7 +121,9 @@ module.exports = plugin.defineApp((ctx) => {
     function request(kind, payload) {
         calls += 1;
         const call = calls;
-        if (kind === "remote") {
+        if (kind === "account") {
+            account.request(payload.action, payload.origin);
+        } else if (kind === "remote") {
             dispatch({ type: "requested", call, request: { kind: "get-remote" } });
         } else if (kind === "setRemote") {
             dispatch({

@@ -4,7 +4,7 @@ pub use opencode_feature_model_playground::*;
 
 use std::{sync::Arc, time::Duration};
 
-mod catalog;
+pub(super) mod catalog;
 
 use opencode_kernel::{Feature, KernelBuilder, Slot};
 use rune::{Cx, El, Key, KeyEvent, Tx, col, el, icon, row, text};

@@ -26,6 +26,16 @@ cargo run -p opencode-desktop -- --live
 
 The app requires an OpenCode-compatible server. See the [upstream architecture](ARCHITECTURE.md) and [development guide](docs/fast-builds.md) for build details. This branch does not publish installers yet; upstream download links are for upstream builds.
 
+## Chat and Agents
+
+Use **Chat** or **Agents** in the title bar (or the sidebar in side-tab layouts). Desktop remembers your last mode. Switching keeps both drafts in the window. Any agent work already running continues in the background.
+
+**Chat** sends text directly to the selected model through the qcode server’s stateless generation API. Pick a configured model or leave **Server default** selected. Press Enter to send or Shift+Enter for a new line. Chat has no agent, project instructions, tools, or file attachments. Slash commands and @mentions are plain text. Replies appear when generation finishes.
+
+**New chat** starts a separate conversation. Use **Search chats** to find messages, or reopen and delete conversations from **Chats**. History is stored on this device separately for each server. Each follow-up sends the prior turns in that chat to the selected model, including when you change models. Cloud history sync is off and no sync service is connected.
+
+**Agents** returns to the existing projects, tabs, and coding sessions. The composer modes and agent behavior settings below apply there.
+
 ## Agent behavior
 
 Open **Settings → Models → Agent behavior** to choose how qcode works. Claude emphasizes tradeoffs, Codex focuses on implementation and verification, and Gemini traces dependencies. Select **qcode (default)** to return to the usual behavior.

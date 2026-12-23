@@ -15,7 +15,7 @@ pub(crate) mod project_tree;
 pub(crate) mod recent;
 pub(crate) mod recent_view;
 pub(crate) mod pins;
-pub(super) mod rows;
+pub(crate) mod rows;
 mod sections;
 mod tab_groups;
 pub(crate) mod state;
@@ -29,8 +29,8 @@ pub const SIDEBAR_W: f32 = 240.0;
 pub const SIDEBAR_MIN: f32 = 136.0;
 pub const SIDEBAR_MAX: f32 = 640.0;
 /// The sidebar's start and end padding (`--sidebar-inset-start`, `--sidebar-inset-end`).
-pub(super) const INSET_START: f32 = 11.0;
-pub(super) const INSET_END: f32 = 3.0;
+pub(crate) const INSET_START: f32 = 11.0;
+pub(crate) const INSET_END: f32 = 3.0;
 /// The sidebars' shared spring, "smooth" (`panel-motion.ts`).
 pub(super) const SIDEBAR_SPRING: Spring = Spring::new(0.3, 0.0);
 /// Under Reduce Motion a peek fades in place (`0.15s`).
@@ -60,7 +60,7 @@ rune_register::register!(crate::knobs::GROUP_LIST: Group = [PEEK_KNOBS]);
 /// Home, Search sessions and New session (`data-titlebar-tab-action`): 28pt rows, `px-2 gap-2`,
 /// faint until hovered or pressed, their keys as keycap chips at the row's end on hover or
 /// keyboard focus (`titlebar.tsx` SidebarAction, `recently-closed-tabs-menu.tsx`).
-pub(super) fn action_row(p: &Pal, key: &str, glyph: &'static Icon, label: &str, keys: Vec<String>, pressed: bool) -> El {
+pub(crate) fn action_row(p: &Pal, key: &str, glyph: &'static Icon, label: &str, keys: Vec<String>, pressed: bool) -> El {
     let ink = if pressed { p.text } else { p.faint };
     // `text-[13px] leading-[var(--line-height-compact)]` (no negative tracking), `min-w-0 truncate`.
     let name = || text(label).font(TextStyle::new(13.0, 440.0).lh(16.0)).color(ink).group_color(p.text).truncate();
@@ -299,6 +299,13 @@ fn contents(s: &App, p: &Pal, top: f32, peek_shown: bool, inputs: impl std::hash
                 // The toggle floats above (see `sidebar_toggle`); its slot keeps the row's shape.
                 .child(el().key("toggle-slot").size(28.0, 28.0))
         }))
+        .children({
+            #[cfg(not(target_arch = "wasm32"))]
+            let switch = chrome.sidebar_header().then(|| crate::surfaces::chat::switch(s, p).mb(8.0));
+            #[cfg(target_arch = "wasm32")]
+            let switch: Option<El> = None;
+            switch
+        })
         .children(header_standalone.then(|| {
             row()
                 .key("plugin-sidebar-header")
@@ -489,7 +496,7 @@ fn resize_step(state: &mut Resize, event: ResizeEvent) -> Option<f32> {
 }
 
 /// The full 8pt draggable edge, invisible at rest, hovered, and pressed (#64219).
-pub(super) fn resize_handle(w: f32) -> El {
+pub(crate) fn resize_handle(w: f32) -> El {
     el().key("sidebar-resize")
         // Below a titlebar row, which moves the window instead.
         .absolute(w, chrome().row_h)
@@ -518,6 +525,10 @@ pub(super) fn resize_handle(w: f32) -> El {
 pub(super) fn toggle_button(s: &App, p: &Pal, open: bool) -> El {
     let current = s.current_tab();
     let unread = !open && s.tabs.iter().any(|t| s.tab_visible(t) && Some(t.uid()) != current && matches!(s.tab_status_of(t), Some(TabStatus::Unread | TabStatus::Failed)));
+    toggle_control(p, open, unread, |s, tx| { s.toggle_sidebar(tx); })
+}
+
+pub(super) fn toggle_control(p: &Pal, open: bool, unread: bool, toggle: fn(&mut App, &mut Tx)) -> El {
     let mut b = el()
         .key("sidebar-toggle")
         .role("button")
@@ -530,9 +541,7 @@ pub(super) fn toggle_button(s: &App, p: &Pal, open: bool) -> El {
         .hover(p.hover)
         .press(p.pressed)
         .hover_motion(INSTANT, INSTANT)
-        .on_press_tx(|s: &mut App, tx: &mut Tx| {
-            s.toggle_sidebar(tx);
-        })
+        .on_press_tx(toggle)
         .child(icon(&ic::LAYOUT_LEFT_FULL, 16.0).color(p.icon_muted).mirror_in_rtl().absolute(6.0, 6.0).opacity(if open { 1.0 } else { 0.0 }).opacity_motion(SIDEBAR_SPRING))
         .child(icon(&ic::LAYOUT_LEFT, 16.0).color(p.icon_muted).mirror_in_rtl().absolute(6.0, 6.0).opacity(if open { 0.0 } else { 1.0 }).opacity_motion(SIDEBAR_SPRING));
     if unread {

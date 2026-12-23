@@ -40,6 +40,16 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
         // Right to left the row runs from the caption buttons, which stay on the right
         // (`titlebar.tsx:192`), as the traffic lights stay on the left.
         .direction(ui_direction());
+    // qcode extends packages/app/src/shell/titlebar/titlebar.tsx with a desktop workspace switch.
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        bar = bar.leading(crate::surfaces::chat::switch(s, p));
+        if crate::surfaces::chat::active(s) {
+            let open = crate::surfaces::chat::sidebar_open(s);
+            let toggle = sidebar::toggle_control(p, open, false, crate::surfaces::chat::toggle_sidebar);
+            return Some(bar.leading(toggle).build(crate::palette::kit(p)));
+        }
+    }
     if s.focus_mode() {
         return Some(bar.build(crate::palette::kit(p)));
     }

@@ -7,6 +7,10 @@ pub(crate) fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if crate::model_playground::shows_models(s) {
         return false;
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    if crate::surfaces::chat::active(s) {
+        return crate::surfaces::chat::key(s, ev, tx);
+    }
     s.inbox_focus.note_key(ev);
     // A key chord in progress, or one this key starts, takes the key before anything else
     // (`createAppKeymap` reads keys on the document, in the capture phase).

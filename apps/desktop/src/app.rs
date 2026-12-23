@@ -442,6 +442,10 @@ impl App {
         *self.kernel.slots.get_mut(&prompt_history::PROMPTS) = prompt_history::PromptHistory::load(attended());
         self.composer_ext.pickers.prefs = model_prefs::load();
         crate::pickers::saved::restore(self);
+        #[cfg(not(target_arch = "wasm32"))]
+        if attended() && !is_settings {
+            crate::surfaces::chat::restore(self);
+        }
         if !is_settings {
             telemetry::startup("launch.restore_ui", || self.restore_ui(&doc, &server.base));
             launch::saved::page_tab::note(self);

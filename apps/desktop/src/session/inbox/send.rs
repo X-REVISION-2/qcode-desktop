@@ -35,6 +35,9 @@ impl App {
     /// Sends the composer's prompt with explicit [`SubmitMode`] (`Default`, `Alternate`, or
     /// `QueueFirst`).
     pub fn submit_mode(&mut self, mode: SubmitMode, tx: &mut Tx) {
+        // A delayed shortcut or draft approval must not submit the hidden agent composer.
+        #[cfg(not(target_arch = "wasm32"))]
+        if crate::surfaces::chat::active(self) { return; }
         let alternate = mode == SubmitMode::Alternate;
         // An undo of a queued prompt holds the submit; a queued prompt open in the composer goes
         // back to the queue (Return / Alt+Return) or steers (Mod+Return) instead of a new send
