@@ -102,8 +102,8 @@ fn settings<H: ModelPlaygroundHost + 'static>(
         };
         sources = sources.child(
             button(label, variant)
-                .on_press_tx(move |s: &mut H, tx: &mut Tx| crate::set_target(s, source, tx))
-                .build(kit(p))
+                .on_press(move |s: &mut H, tx: &mut Tx| crate::set_target(s, source, tx))
+                .build(&kit(p))
                 .key(source.id())
                 .focus_selected(target == source),
         );
@@ -156,7 +156,7 @@ fn connection<H: ModelPlaygroundHost + 'static>(s: &H, p: &Pal) -> El {
             tx.instant();
         })
         .on_key(|s: &mut H, ev, tx| crate::key(s, ev, tx))
-        .build(kit(p))
+        .build(&kit(p))
         .key("model-playground-base");
     let reveal = state.reveal_key;
     let key = TextInput::new(&state.api_key)
@@ -172,11 +172,11 @@ fn connection<H: ModelPlaygroundHost + 'static>(s: &H, p: &Pal) -> El {
             tx.instant();
         })
         .on_key(|s: &mut H, ev, tx| crate::key(s, ev, tx))
-        .build(kit(p))
+        .build(&kit(p))
         .key("model-playground-api-key");
     let reveal_button = button(if reveal { "Hide" } else { "Show" }, ButtonVariant::Ghost)
-        .on_press_tx(move |s: &mut H, tx: &mut Tx| crate::set_reveal(s, !reveal, tx))
-        .build(kit(p))
+        .on_press(move |s: &mut H, tx: &mut Tx| crate::set_reveal(s, !reveal, tx))
+        .build(&kit(p))
         .key("model-playground-reveal");
     col()
         .w_full()
@@ -228,7 +228,7 @@ fn controls<H: ModelPlaygroundHost + 'static>(s: &H, p: &Pal) -> El {
             tx.instant();
         })
         .on_key(|s: &mut H, ev, tx| crate::key(s, ev, tx))
-        .build(kit(p))
+        .build(&kit(p))
         .key("model-playground-model");
     col()
         .w_full()
@@ -256,8 +256,8 @@ fn kind_button<H: ModelPlaygroundHost + 'static>(
         },
         variant,
     )
-    .on_press_tx(move |s: &mut H, tx: &mut Tx| crate::set_kind(s, kind, tx))
-    .build(kit(p))
+    .on_press(move |s: &mut H, tx: &mut Tx| crate::set_kind(s, kind, tx))
+    .build(&kit(p))
     .key(format!("model-playground-kind-{}", kind.id()))
 }
 
@@ -325,8 +325,8 @@ fn mode_button<H: ModelPlaygroundHost + 'static>(
         ButtonVariant::Ghost
     };
     button(label, variant)
-        .on_press_tx(move |s: &mut H, tx: &mut Tx| crate::set_mode(s, mode, tx))
-        .build(kit(p))
+        .on_press(move |s: &mut H, tx: &mut Tx| crate::set_mode(s, mode, tx))
+        .build(&kit(p))
         .key(format!(
             "model-playground-mode-{}",
             if mode == Mode::Raw { "raw" } else { "builder" }
@@ -409,12 +409,12 @@ fn builder_row<H: ModelPlaygroundHost + 'static>(
         multiline_value(&entry.value, &label, "Value")
             .on_edit(move |s: &mut H| s.playground_mut().builder.field_mut(index))
             .on_change(changed)
-            .build(kit(p))
+            .build(&kit(p))
     } else {
         scalar_value(&entry.value, &label, "Value")
             .on_edit(move |s: &mut H| s.playground_mut().builder.field_mut(index))
             .on_change(changed)
-            .build(kit(p))
+            .build(&kit(p))
     };
     let remove = el()
         .key("remove")
@@ -426,7 +426,7 @@ fn builder_row<H: ModelPlaygroundHost + 'static>(
         .hover(p.hover)
         .press(p.pressed)
         .child(icon(&widgets::DIALOG_CLOSE, 16.0).color(p.icon_muted))
-        .on_press_tx(move |s: &mut H, tx: &mut Tx| crate::remove_field(s, index, tx));
+        .on_press(move |s: &mut H, tx: &mut Tx| crate::remove_field(s, index, tx));
     let tools = row()
         .w_full()
         .gap(8.0)
@@ -458,8 +458,8 @@ fn type_button<H: ModelPlaygroundHost + 'static>(
     cycle: impl Fn(&mut H, &mut Tx) + 'static,
 ) -> El {
     button(kind.label(), ButtonVariant::Ghost)
-        .on_press_tx(cycle)
-        .build(kit(p))
+        .on_press(cycle)
+        .build(&kit(p))
         .key("type")
         .w(72.0)
         .label(format!("Field type: {}. Change type", kind.label()))
@@ -494,7 +494,7 @@ fn add_row<H: ModelPlaygroundHost + 'static>(s: &H, p: &Pal) -> El {
     let builder = &s.playground().builder;
     let name = scalar_value(&builder.new_key, "New field name", "Field name")
         .on_edit(|s: &mut H| &mut s.playground_mut().builder.new_key)
-        .build(kit(p))
+        .build(&kit(p))
         .key("new-key")
         .w(0.0)
         .grow(1.0)
@@ -502,17 +502,17 @@ fn add_row<H: ModelPlaygroundHost + 'static>(s: &H, p: &Pal) -> El {
     let value = if uses_multiline(builder.new_kind, &builder.new_value) {
         multiline_value(&builder.new_value, "New field value", "Value")
             .on_edit(|s: &mut H| &mut s.playground_mut().builder.new_value)
-            .build(kit(p))
+            .build(&kit(p))
     } else {
         scalar_value(&builder.new_value, "New field value", "Value")
             .on_edit(|s: &mut H| &mut s.playground_mut().builder.new_value)
             .on_submit(|s: &mut H, tx: &mut Tx| crate::add_field(s, tx))
-            .build(kit(p))
+            .build(&kit(p))
     };
     let kind = type_button::<H>(p, builder.new_kind, |s, tx| crate::cycle_new_kind(s, tx));
     let add = button("Add field", ButtonVariant::Neutral)
-        .on_press_tx(|s: &mut H, tx: &mut Tx| crate::add_field(s, tx))
-        .build(kit(p))
+        .on_press(|s: &mut H, tx: &mut Tx| crate::add_field(s, tx))
+        .build(&kit(p))
         .key("add");
     col()
         .key("model-playground-new-field")
@@ -707,8 +707,8 @@ fn footer<H: ModelPlaygroundHost + 'static>(s: &H, p: &Pal) -> El {
         ButtonVariant::Submit,
     )
     .disabled(sending)
-    .on_press_tx(|s: &mut H, tx: &mut Tx| crate::send(s, tx))
-    .build(kit(p))
+    .on_press(|s: &mut H, tx: &mut Tx| crate::send(s, tx))
+    .build(&kit(p))
     .key("model-playground-send");
     col()
         .w_full()

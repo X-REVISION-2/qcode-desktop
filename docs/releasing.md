@@ -46,7 +46,7 @@ Inside `publish-desktop`, each available platform delta artifact is downloaded n
 
 Clients stream the matching `.ocpatch`, verify its exact size and SHA-256 against the HTTPS manifest, fail-closed validate `from_sha256` and `to_sha256` in the patch header, reconstruct the new release directly from the running install directory in O(1) RAM while verifying every output file's exact size and SHA-256 (archive container bytes are never reconstructed), confirm the reconstructed app version, and run full OS code-signature verification (`codesign --verify --deep --strict` + Gatekeeper on macOS; Authenticode `WinVerifyTrust` on every `.exe`/`.dll` on Windows). Any failure falls back cleanly into a fresh staging directory to download the full `.tar.zst` archive, then the legacy `.zip`.
 
-Linux uses manual downloads; its packages are built on Ubuntu 24.04. Set the AppImage's executable bit before launching it (`chmod +x`). The release registry authorizes the artifact and channels; adding a target requires no registry change.
+Linux packages are built on Ubuntu 24.04. Set the AppImage's executable bit before launching it (`chmod +x`). Dev AppImages embed `gh-releases-zsync` update information and ship sibling `.AppImage.zsync` files on GitHub releases so external AppImage managers (such as AppImageUpdate and Gear Lever) can check for and delta-update to newer dev builds; `.deb` and `.rpm` packages remain manual downloads. The release registry authorizes the artifact and channels; adding a target requires no registry change.
 
 ## Comparison with the official desktop
 
@@ -57,7 +57,7 @@ Source: [official release workflow](https://github.com/anomalyco/opencode/blob/3
 | Cadence | Six-hour dev schedule; beta on push; dispatch from dev for latest | Six-hour dev schedule with app-change gate; dispatch for dev or check |
 | macOS | arm64 + x64 DMG and ZIP; legacy `.app.tar.gz` on latest | arm64 + x64 DMG and ZIP |
 | Windows | x64 + arm64 signed installer EXE | x64 + arm64 signed setup EXE and signed application ZIP |
-| Linux | x64 + arm64 AppImage, DEB, RPM; per-architecture Electron update feeds | Same architectures and packages; manual updates |
+| Linux | x64 + arm64 AppImage, DEB, RPM; per-architecture Electron update feeds | Same architectures and packages; AppImage `.zsync` metadata on GitHub releases, manual DEB/RPM updates |
 | Signing | Apple Developer ID and notarization; Azure Authenticode; unsigned Linux packages | Same signing policy; every artifact checked against the producing job's SHA256SUMS digest |
 | Publishing | `opencode.ai/files` (R2); `desktop` / distribution `opencode` at `opencode.ai/update`; `dev`, `beta`, `latest` | `anoma.ly/release/opencode/desktop-rune`, `dev` only, mirrored to GitHub releases; target names in the links above |
 
@@ -87,6 +87,10 @@ An engine release version is `<cef>-<ENGINE_REVISION>` (`crates/browser-pane/src
 - An engine change under `apps/browser-engine/` that must reach users bumps `ENGINE_REVISION` in `crates/browser-pane/src/installer.rs`. `opencode-rune-plan.sh` distinguishes `build-cef` (true only when `browser-engine/stable.json` lacks `*-cef` targets for `<cef>`, or on `check`) from `build-wrapper` (true when `browser-engine/stable.json` lacks `<cef>-<revision>`), refusing to republish a complete version.
 - **Higher CEF build at the same revision (`installer.rs`, `prefetch.rs`, `sidecar.rs`):** installed Windows and macOS apps check the index once per run after the first tab opens, download and install the newer engine beside the running one for the next start, and retain the newest version per revision. Installed Linux apps pin a single archive SHA-256 (`source.rs`), so they ignore a different archive hash and keep running their installed engine until the desktop app updates (fresh installs of an older pinned Linux build also need the updated desktop build).
 - **Bumped `ENGINE_REVISION` (for example, 2 to 3):** apps require exact revision equality (`version.revision == ENGINE_REVISION`), so an installed revision-2 app ignores revision 3 and continues running its installed revision-2 engine; a fresh install of an older app reports `Fault::Incompatible` until the desktop app updates.
+
+### Bumping the CEF pin
+
+CEF is Magnetite's prebuilt proprietary-codec build. Bump it with `apps/browser-engine/scripts/bump-cef.sh <magnetite-release-tag>` (for example `156.0.31-22`). The script verifies every archive's SHA-256 against its sibling `.sha256` and the GitHub asset digest plus its build-provenance attestation, prints the vendor patch and Chromium diffs, updates the packaging pins and windows-arm64's stock archive, resolves the `cef`/`cef-dll-sys` crates when the CEF build changes, and re-records `scripts/guardrails/engine-inputs.txt` with a `--same-revision` reason. `bump-cef.sh --check` verifies the current pin without editing.
 
 ### Linux preview dispatch
 

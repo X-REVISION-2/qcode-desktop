@@ -26,8 +26,11 @@ impl RewindHost for App {
     }
 
     fn set_session_revert(&mut self, session: &str, revert: Option<String>) {
+        if let Some(boundary) = revert.as_deref() {
+            self.unpack_cold_for_revert(session, boundary);
+        }
         if let Some(info) = self.sessions.iter_mut().find(|i| i.id == session) {
-            info.revert = revert;
+            info.set_revert(revert);
         }
     }
 
@@ -47,11 +50,86 @@ impl RewindHost for App {
         self.inboxes.get_mut(session)
     }
 
+    fn rewind_server(&self) -> &str {
+        crate::servers::runtime::active(self).as_str()
+    }
+
+    fn clear_draft_revision(&self, session: &str) -> Option<u64> {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        if !matches!(&*self.route, crate::Route::Session { id, server } if id == session && server.as_str() == self.rewind_server())
+            || !self.composer_holds(session)
+            || self.active_queue_edit_stash(session).is_some()
+            || self.composer.is_composing()
+            || self.kernel.slots.get(&crate::add_menu::ADD_MENU).shell()
+            || crate::dictation::is_active(self)
+        {
+            return None;
+        }
+        // The editor, attach queue and quote slot also hold focus, sent echoes
+        // and hover state. Only the payload belongs to this Stop.
+        let draft = self.capture_draft(session);
+        let mut h = DefaultHasher::new();
+        (rune::Tracked::id(&self.composer), &draft.entry.text, &draft.entry.pills, &draft.context).hash(&mut h);
+        for file in &draft.files {
+            (&file.name, &file.mime, &file.media, &file.bytes).hash(&mut h);
+        }
+        for (slot, file) in &draft.dehydrated {
+            (slot, &file.blob_id, &file.name, &file.mime, file.size).hash(&mut h);
+        }
+        for path in &draft.paths {
+            path.json().hash(&mut h);
+        }
+        for quote in &draft.quotes {
+            quote.json().hash(&mut h);
+        }
+        let uploads = &self.composer_ext.attach.uploads;
+        for upload in uploads.list() {
+            (&upload.id, upload.attempt.0, &upload.name, &upload.mime, upload.size).hash(&mut h);
+        }
+        let secrets = crate::session::composer::secrets::hash_payload(self, &mut h);
+        // Reject occupied drafts outright, independently of hash equality.
+        if !uploads.is_empty() || secrets || !draft.is_empty() || !draft.entry.text.is_empty() || !draft.entry.pills.is_empty() {
+            return None;
+        }
+        Some(h.finish())
+    }
+
+    fn remember_prompt(&mut self, session: &str, draft: SavedDraft) {
+        // Up-arrow history stores only words and pills. Keep media and annotations
+        // in a separate parked draft as well, without selecting or reusing a tab.
+        if !draft.files.is_empty() || !draft.dehydrated.is_empty() || !draft.paths.is_empty()
+            || !draft.context.is_empty() || !draft.quotes.is_empty()
+        {
+            let id = crate::tabs::draft_id();
+            let server = crate::servers::runtime::active(self).clone();
+            let dir = self.session(session).map(|i| i.directory.clone()).unwrap_or_else(|| (*self.default_dir).clone());
+            self.tabs.push(crate::tabs::Tab::draft(id.clone(), dir).on(server));
+            self.kernel.slots.get_mut(&crate::prompt_history::PROMPTS).add(draft.entry.clone(), false);
+            App::apply_draft(self, &id, draft);
+            self.save_tabs();
+        } else {
+            self.kernel.slots.get_mut(&crate::prompt_history::PROMPTS).add(draft.entry, false);
+        }
+    }
+
     fn capture_draft(&self, session: &str) -> SavedDraft {
         App::capture_draft(self, session)
     }
 
     fn apply_draft(&mut self, session: &str, draft: SavedDraft) {
+        // Leave any open queue edit first so `Queue` doesn't stay `Editing` over the rewound
+        // prompt (which would also make `capture_draft` read `edit.stash` on rollback), without
+        // letting a stashed shell mode undo `exit_shell`.
+        if let Some(
+            crate::queue::machine::State::Editing { edit }
+            | crate::queue::machine::State::EditingWhileMutating { edit, .. },
+        ) = crate::queue::QueueHost::queue_ops_mut(self)
+            .get_mut(session)
+            .map(|q| &mut q.state)
+        {
+            edit.stash.shell = false;
+        }
+        self.leave_session_queue_edit(session);
         App::apply_draft(self, session, draft);
     }
 
@@ -154,12 +232,12 @@ impl RewindHost for App {
         }
     }
 
-    fn queue_pending(&mut self, session: &str, message_id: &str) {
-        App::queue_pending(self, session, message_id);
+    fn queue_pending(&mut self, session: &str, message_id: &str, tx: &mut Tx) {
+        App::queue_pending(self, session, message_id, tx);
     }
 
-    fn withdraw_pending(&mut self, session: &str, message_id: &str) {
-        App::withdraw(self, session, message_id);
+    fn withdraw_pending(&mut self, session: &str, message_id: &str, tx: &mut Tx) {
+        App::withdraw(self, session, message_id, tx);
     }
 
     fn fork_from_message(&mut self, session: &str, message_id: &str, tx: &mut Tx) {
@@ -170,47 +248,82 @@ impl RewindHost for App {
 impl App {
     /// Captures `session`'s current composer draft, attachments and quotes.
     pub fn capture_draft(&self, session: &str) -> SavedDraft {
+        if let Some((stash, context, _)) = self.active_queue_edit_stash(session) {
+            let dehydrated = self.kernel.slots.get(&crate::restore::RESTORE).draft_stub_files(session);
+            return SavedDraft {
+                entry: Entry { text: stash.entry.text, pills: stash.entry.pills },
+                caret: stash.caret,
+                files: stash.files,
+                dehydrated,
+                paths: stash.paths,
+                context,
+                quotes: stash.quotes,
+            };
+        }
         if self.composer_holds(session) {
+            let dehydrated = self.kernel.slots.get(&crate::restore::RESTORE).draft_stub_files(session);
             return SavedDraft {
                 entry: Entry::of(&self.composer),
                 caret: self.composer.range().1.min(self.composer.text.len()),
                 files: self.composer_ext.attach.files.clone(),
+                dehydrated,
                 paths: self.composer_ext.attach.paths.clone(),
+                context: self.composer_ext.attach.context.clone(),
                 quotes: self.kernel.slots.get(&crate::quote::QUOTE).quotes(),
             };
         }
         let r = self.kernel.slots.get(&crate::restore::RESTORE);
-        let text = r.drafts.get(session).cloned().unwrap_or_default();
+        let text = r.draft_text_owned(session).unwrap_or_default();
         let parked = r.parked.get(session).cloned().unwrap_or_default();
         let caret = parked.caret.filter(|&c| text.is_char_boundary(c)).unwrap_or(text.len());
-        SavedDraft { entry: Entry { text, pills: parked.pills }, caret, files: parked.files, paths: parked.paths, quotes: parked.quotes }
+        let mut ordered = parked.files;
+        for (slot, stub) in r.draft_stub_files(session) {
+            let idx = slot.min(ordered.len());
+            ordered.insert(idx, crate::restore::ParkedFile::Dehydrated(stub));
+        }
+        let mut files = Vec::new();
+        let mut dehydrated = Vec::new();
+        for (slot, pf) in ordered.into_iter().enumerate() {
+            match pf {
+                crate::restore::ParkedFile::Loaded { attachment, .. } => files.push(attachment),
+                crate::restore::ParkedFile::Dehydrated(d) => dehydrated.push((slot, d)),
+            }
+        }
+        SavedDraft { entry: Entry { text, pills: parked.pills }, caret, files, dehydrated, paths: parked.paths, context: parked.context, quotes: parked.quotes }
     }
 
     /// Replaces `session`'s composer draft, attachments and quotes (now if open, or for when it opens).
     pub fn apply_draft(&mut self, session: &str, draft: SavedDraft) {
         if self.composer_holds(session) {
-            return self.write_composer_draft(draft);
+            return self.write_composer_draft(session, draft);
         }
-        let parked = crate::restore::Parked::from_parts(
+        self.cancel_draft_blobs(session);
+        let parked = crate::restore::Parked::from_parts_with_dehydrated(
             draft.entry.pills,
             Some(draft.caret),
             draft.files,
+            draft.dehydrated,
             draft.paths,
-            Vec::new(),
+            draft.context,
             draft.quotes,
         );
         self.park_draft(session.to_owned(), draft.entry.text, parked);
     }
 
-    fn write_composer_draft(&mut self, draft: SavedDraft) {
+    fn write_composer_draft(&mut self, session: &str, draft: SavedDraft) {
+        self.cancel_draft_blobs(session);
         let focused = self.composer.focused || (!self.fixture_run.stage.is_some_and(|st| st.watch()) && self.has_composer());
         draft.entry.put(&mut self.composer, draft.caret.min(draft.entry.text.len()));
         self.composer.focused = focused;
         self.composer_ext.attach.files = draft.files;
         self.composer_ext.attach.paths = draft.paths;
+        self.composer_ext.attach.context = draft.context;
         let _ = self.kernel.slots.get_mut(&crate::quote::QUOTE).take();
         for q in draft.quotes {
             self.kernel.slots.get_mut(&crate::quote::QUOTE).push(q);
+        }
+        if !draft.dehydrated.is_empty() {
+            crate::restore::hydrate_draft_files(self, session, draft.dehydrated);
         }
     }
 
@@ -227,10 +340,16 @@ impl App {
     }
 
     pub fn undo_last(&mut self, tx: &mut Tx) -> bool {
+        if let Some(id) = self.active_session_id().map(str::to_owned) {
+            self.unpack_all_cold(&id);
+        }
         undo_last(self, tx)
     }
 
     pub fn redo_revert(&mut self, tx: &mut Tx) -> bool {
+        if let Some(id) = self.active_session_id().map(str::to_owned) {
+            self.unpack_all_cold(&id);
+        }
         redo_revert(self, tx)
     }
 
@@ -248,7 +367,14 @@ impl App {
     }
 
     pub(crate) fn commit_staged_revert(&mut self, session: &str) -> bool {
-        commit_staged_revert(self, session)
+        if let Some(boundary) = self.session(session).and_then(|i| i.revert().map(str::to_owned)) {
+            self.unpack_cold_for_revert(session, &boundary);
+        }
+        let committed = commit_staged_revert(self, session);
+        if committed {
+            self.pages.invalidate_cursors(session);
+        }
+        committed
     }
 
     pub fn toggle_message_menu(&mut self, session: &str, message_id: &str, tx: &mut Tx) {

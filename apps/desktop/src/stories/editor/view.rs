@@ -77,6 +77,7 @@ fn canvas_key(s: &mut App, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn button(p: &Pal, key: impl Into<String>, label: &str) -> El {
+    let key: String = key.into();
     row()
         .key(key)
         .role("button")
@@ -93,7 +94,7 @@ fn button(p: &Pal, key: impl Into<String>, label: &str) -> El {
 }
 
 fn action(p: &Pal, key: &str, label: &str, f: fn(&mut State)) -> El {
-    button(p, key, label).on_press_tx(move |s: &mut App, tx| {
+    button(p, key, label).on_press(move |s: &mut App, tx: &mut rune::Tx| {
         f(state_mut(s));
         tx.instant();
     })
@@ -111,8 +112,8 @@ fn toolbar(editor: &State, p: &Pal) -> El {
         .center_y()
         .fill(p.bg_deep)
         .child(
-            button(p, "playground-edit-toggle", if editing { "Interact" } else { "Edit" }).on_press_tx(
-                move |s: &mut App, tx| {
+            button(p, "playground-edit-toggle", if editing { "Interact" } else { "Edit" }).on_press(
+                move |s: &mut App, tx: &mut rune::Tx| {
                     state_mut(s).toggle();
                     if !editing {
                         inspect(tx, None);
@@ -262,7 +263,7 @@ fn elements_filter(p: &Pal, editor: &State, label: &str, scope: Elements) -> El 
         } else {
             Color::TRANSPARENT
         })
-        .on_press_tx(move |s: &mut App, tx| {
+        .on_press(move |s: &mut App, tx: &mut rune::Tx| {
             state_mut(s).elements = scope;
             tx.instant();
         })
@@ -297,7 +298,7 @@ fn tree_row(editor: &State, p: &Pal, node: &Node) -> El {
         .hover(p.hover)
         .fill(if selected { p.pressed } else { Color::TRANSPARENT })
         .child(text(name).font(BODY).color(ink).truncate())
-        .on_press_tx(move |s: &mut App, tx| {
+        .on_press(move |s: &mut App, tx: &mut rune::Tx| {
             state_mut(s).select(path.clone());
             tx.focus("playground-canvas-input", true);
             tx.instant();
@@ -316,7 +317,7 @@ fn properties(editor: &State, p: &Pal, target: model::Target, id: &str) -> El {
                 "playground-placement",
                 if free { "Use parent layout" } else { "Free placement" },
             )
-            .on_press_tx(|s: &mut App, tx| {
+            .on_press(|s: &mut App, tx: &mut rune::Tx| {
                 state_mut(s).placement();
                 tx.focus("playground-canvas-input", true);
                 tx.instant();
@@ -352,7 +353,7 @@ fn properties(editor: &State, p: &Pal, target: model::Target, id: &str) -> El {
                         } else {
                             Color::TRANSPARENT
                         })
-                        .on_press_tx(move |s: &mut App, tx| {
+                        .on_press(move |s: &mut App, tx: &mut rune::Tx| {
                             state_mut(s).select_field(field);
                             tx.focus("playground-value", true);
                             tx.instant();
@@ -378,7 +379,7 @@ fn value_editor(editor: &State, p: &Pal, property: Field) -> El {
     let input = field(p, "playground-value", &editor.value, prompt, |s| {
         &mut state_mut(s).value
     })
-    .on_input_change(move |s: &mut App, tx| {
+    .on_input_change(move |s: &mut App, tx: &mut rune::Tx| {
         if property != Field::Glyph {
             state_mut(s).input();
         }
@@ -389,7 +390,7 @@ fn value_editor(editor: &State, p: &Pal, property: Field) -> El {
             state_mut(s).finish_input();
         }
     })
-    .on_submit(|s: &mut App, tx| {
+    .on_submit(|s: &mut App, tx: &mut rune::Tx| {
         state_mut(s).finish_input();
         tx.focus("playground-canvas-input", true);
     })
@@ -414,7 +415,7 @@ fn value_editor(editor: &State, p: &Pal, property: Field) -> El {
                     .radius(4.0)
                     .fill(color)
                     .border(1.0, p.ring)
-                    .on_press_tx(move |s: &mut App, tx| {
+                    .on_press(move |s: &mut App, tx: &mut rune::Tx| {
                         state_mut(s).choice(value);
                         tx.instant();
                     }),
@@ -430,7 +431,7 @@ fn value_editor(editor: &State, p: &Pal, property: Field) -> El {
         };
         options = options.children(choices.chunks(3).map(|names| {
             row().gap(3.0).children(names.iter().map(|&name| {
-                button(p, format!("playground-choice-{name}"), name).on_press_tx(move |s: &mut App, tx| {
+                button(p, format!("playground-choice-{name}"), name).on_press(move |s: &mut App, tx: &mut rune::Tx| {
                     state_mut(s).choice(name);
                     tx.instant();
                 })
@@ -453,7 +454,7 @@ fn value_editor(editor: &State, p: &Pal, property: Field) -> El {
                     .hover(p.hover)
                     .child(icon(glyph, 14.0).color(p.text))
                     .child(text(name).font(BODY).color(p.text))
-                    .on_press_tx(move |s: &mut App, tx| {
+                    .on_press(move |s: &mut App, tx: &mut rune::Tx| {
                         state_mut(s).choice(name);
                         tx.instant();
                     })
@@ -568,11 +569,11 @@ pub(crate) fn settings(s: &App, p: &Pal) -> Option<El> {
                                 "Disable overrides"
                             },
                         )
-                        .on_press_tx(|s: &mut App, _| state_mut(s).update_profile(Profile::toggle)),
+                        .on_press(|s: &mut App, _: &mut rune::Tx| state_mut(s).update_profile(Profile::toggle)),
                     )
                     .child(
                         button(p, "playground-profile-restore", "Restore previous revision")
-                            .on_press_tx(|s: &mut App, _| state_mut(s).update_profile(Profile::restore)),
+                            .on_press(|s: &mut App, _: &mut rune::Tx| state_mut(s).update_profile(Profile::restore)),
                     ),
             )
             .children(state(s).message.map(|message| hint(p, message))),

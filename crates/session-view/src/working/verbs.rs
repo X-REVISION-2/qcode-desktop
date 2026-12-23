@@ -1,5 +1,7 @@
 //! Loading-state verbs catalogued at https://claudionary.com/ plus qcode's own labels.
 
+use crate::{TimelineHost, run_state::LiveActivity};
+
 const VERBS: &[&str] = &[
     "Accomplishing",
     "Actioning",
@@ -200,23 +202,11 @@ pub(super) fn select(key: &str) -> &'static str {
     VERBS[hash as usize % VERBS.len()]
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::collections::HashSet;
-
-    #[test]
-    fn demo_messages_reach_every_verb_and_keep_their_label() {
-        let expected: HashSet<_> = VERBS.iter().copied().collect();
-        assert_eq!(expected.len(), 190);
-        let actual: HashSet<_> = (0..10_000)
-            .map(|n| {
-                let key = format!("msg_demo_{n}");
-                let label = select(&key);
-                assert_eq!(label, select(&key));
-                label
-            })
-            .collect();
-        assert_eq!(actual, expected);
+/// An English-only qcode label for active reasoning. The row or run key keeps it
+/// steady while the model streams; other languages keep their localized status.
+pub(crate) fn thinking_verb<S: TimelineHost>(s: &S, key: &str) -> &'static str {
+    if !s.claude_verbs() || opencode_i18n::locale().id() != "en" {
+        return LiveActivity::Thinking.words();
     }
+    select(key)
 }

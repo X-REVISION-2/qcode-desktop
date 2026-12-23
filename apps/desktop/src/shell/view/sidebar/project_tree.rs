@@ -89,7 +89,7 @@ impl<'a> Tree<'a> {
         let visible_here = !crate::servers::registry::is_hidden(s, here);
         // Include projects the user opened even if they have no conversation yet.
         if visible_here {
-            for project in crate::projects::organized_projects(s)
+            for project in s.used_projects()
                 .into_iter()
                 .filter(registered)
             {
@@ -131,7 +131,7 @@ impl<'a> Tree<'a> {
                 .iter()
                 .filter(|info| {
                     info.parent.is_none()
-                        && info.archived.is_none()
+                        && info.archived().is_none()
                         && !open_here.contains(info.id.as_str())
                         && !crate::view::is_automation(&info.title)
                 })
@@ -188,7 +188,7 @@ pub(super) fn view(s: &App, p: &Pal) -> El {
     )
     .help(t!("home.project.add"))
     .focus_inset(p)
-    .on_press_tx(|s: &mut App, tx: &mut Tx| s.open_project_dialog(tx));
+    .on_press(|s: &mut App, tx: &mut Tx| s.open_project_dialog(tx));
     let header = row()
         .key("project-tree-header")
         .w_full()
@@ -266,11 +266,12 @@ fn branch_view(s: &App, p: &Pal, branch: &Branch<'_>, current: Option<&str>) -> 
                 server: branch.server,
                 session: info,
                 active: !s.settings_open()
-                    && *s.route == Route::session(branch.server.clone(), &info.id),
+                    && *s.route == Route::session(branch.server.clone(), info.id.as_str()),
                 open_tab: false,
                 label: None,
                 depth: 0,
                 project: None,
+                selection_key: None,
             },
         ));
     }
@@ -282,7 +283,7 @@ fn branch_view(s: &App, p: &Pal, branch: &Branch<'_>, current: Option<&str>) -> 
                 t!("sidebar.organize.showMore"),
                 true,
             )
-            .on_press_tx(move |s: &mut App, tx: &mut Tx| {
+            .on_press(move |s: &mut App, tx: &mut Tx| {
                 tx.instant();
                 s.project_state
                     .customize
@@ -335,7 +336,7 @@ fn branch_header(
         .center_y()
         .radius(6.0)
         .focus_inset(p)
-        .on_press_tx(move |s: &mut App, tx: &mut Tx| {
+        .on_press(move |s: &mut App, tx: &mut Tx| {
             tx.instant();
             let state = &mut s.project_state.customize;
             if state.collapsed(&toggle_key) {
@@ -374,7 +375,7 @@ fn branch_header(
     )
     .help(t!("command.session.new"))
     .focus_inset(p)
-    .on_press_tx(move |s: &mut App, tx: &mut Tx| {
+    .on_press(move |s: &mut App, tx: &mut Tx| {
         crate::servers::runtime::switch(s, &server);
         s.project_state.customize.collapsed.remove(&branch_key);
         s.new_session_in(&dir, tx);
@@ -446,11 +447,11 @@ fn tab_row(s: &App, p: &Pal, tab: &crate::tabs::Tab, current: Option<&str>) -> E
                 .center()
                 .children(status),
         )
-        .on_press_tx(move |s: &mut App, tx: &mut Tx| s.select_tab(&uid, tx));
+        .on_press(move |s: &mut App, tx: &mut Tx| s.select_tab(&uid, tx));
     let button = if tab.is_draft() {
         button
     } else {
         crate::surfaces::knowledge::session_drag_source(button, tab.server.clone(), tab.id.clone())
     };
-    crate::session_menu::on_dialog(button, crate::view::tab_strip::target(s, tab))
+    crate::session_menu::on_dialog::<App>(button, crate::view::tab_strip::target(s, tab))
 }

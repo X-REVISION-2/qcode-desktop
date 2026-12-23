@@ -1,17 +1,17 @@
 //! Stage layout and Chromium-style playback controls for a video open in the Files panel.
 
 use opencode_ui::palette::{Pal, kit};
-use opencode_ui::style::{UI, UI_MED};
 use opencode_ui::widgets::button as ui_button;
 use rune::{
-    Align, Anim, Color, Curve, Easing, El, Family, Icon, Key, Shadow, SurfaceFit, TextStyle, Tx,
-    col, el, icon, row, text,
+    Anim, Color, Curve, Cx, Easing, El, Family, Icon, Key, Shadow, SurfaceFit, TextStyle, Tx, el,
+    icon, row, text,
 };
 use rune_kit::ButtonVariant;
 use rune_theme_opencode::icons as ic;
 
 use super::{
-    FileVideo, Scrub, TRACK_INSET, on_button_press, on_stage_hover_change, on_stage_pointer_move,
+    FileVideo, Scrub, TRACK_INSET, active_fullscreen, enter_fullscreen, exit_fullscreen,
+    is_fullscreen_video, on_button_press, on_stage_hover_change, on_stage_pointer_move,
     on_stage_press, on_timeline_drag, toggle_play,
 };
 use crate::FilesHost;
@@ -32,76 +32,30 @@ const TIME: TextStyle = TextStyle::new(14.0, 400.0)
 /// Fallback stage when the native player cannot decode `path` (for example WebM/Ogg on macOS
 /// AVFoundation, missing HEVC codec on Windows, or platforms without a native video backend).
 fn failed_stage<H: FilesHost + 'static>(s: &H, p: &Pal, session_id: &str, path: &str) -> El {
-    let outside = crate::data::is_outside(path);
-    let can_browser = !outside && super::is_open_web_video(path) && s.can_preview_in_browser(session_id);
-    let can_reveal = !crate::data::is_virtual(path)
-        && if outside { s.can_reveal_outside() } else { s.can_open_in() };
-    let mut actions = Vec::new();
-    if can_browser {
+    let can_browser = !crate::data::is_outside(path)
+        && super::is_open_web_video(path)
+        && s.can_preview_in_browser(session_id);
+    let primary = can_browser.then(|| {
         let (sid, at) = (session_id.to_owned(), path.to_owned());
-        actions.push(
-            ui_button(opencode_i18n::t!("plugin.file.view.openInBrowser"), ButtonVariant::Neutral)
-                .build(kit(p))
-                .key("artifact-video-open-browser")
-                .on_press_tx(move |h: &mut H, tx: &mut Tx| {
-                    tx.instant();
-                    h.open_workspace_preview(&sid, &at, tx);
-                }),
-        );
-    }
-    if can_reveal {
-        let at = path.to_owned();
-        let label = opencode_i18n::t!("plugin.file.view.reveal", app = s.open_in_finder_label());
-        let variant = if actions.is_empty() { ButtonVariant::Neutral } else { ButtonVariant::Ghost };
-        actions.push(
-            ui_button(label, variant)
-                .build(kit(p))
-                .key("artifact-video-reveal")
-                .on_press_tx(move |h: &mut H, tx: &mut Tx| {
-                    tx.instant();
-                    if opencode_kit::path::is_absolute(&at) {
-                        crate::links::reveal_outside_file(h, &at);
-                    } else {
-                        h.open_in_reveal(&at);
-                    }
-                }),
-        );
-    }
-    let mut card = col()
-        .key("artifact-video-unsupported")
-        .max_w(360.0)
-        .gap(8.0)
-        .items_center()
-        .child(icon(&ic::OUTLINE_HEXAGONAL_WARNING, 20.0).color(p.muted))
-        .child(
-            text(opencode_i18n::t!("rune.files.video.unsupported"))
-                .font(UI_MED)
-                .color(p.text)
-                .align(Align::Center)
-                .wrap(),
-        )
-        .child(
-            text(opencode_i18n::t!("rune.files.video.unsupportedHint"))
-                .font(UI)
-                .color(p.muted)
-                .align(Align::Center)
-                .wrap(),
-        );
-    if !actions.is_empty() {
-        let mut bar = row().mt(8.0).gap(8.0).center_y();
-        for btn in actions {
-            bar = bar.child(btn);
-        }
-        card = card.child(bar);
-    }
-    el().key("artifact-stage")
-        .grow(1.0)
-        .min_h(0.0)
-        .w_full()
-        .fill(p.layer1)
-        .padding(24.0)
-        .center()
-        .child(card)
+        ui_button(opencode_i18n::t!("plugin.file.view.openInBrowser"), ButtonVariant::Neutral)
+            .build(&kit(p))
+            .key("artifact-video-open-browser")
+            .on_press(move |h: &mut H, tx: &mut Tx| {
+                tx.instant();
+                h.open_workspace_preview(&sid, &at, tx);
+            })
+    });
+    crate::pdf::unavailable_media_stage(
+        s,
+        p,
+        path,
+        "artifact-stage",
+        "artifact-video-unsupported",
+        "artifact-video-reveal",
+        opencode_i18n::t!("rune.files.video.unsupported"),
+        opencode_i18n::t!("rune.files.video.unsupportedHint"),
+        primary,
+    )
 }
 
 /// The stage for `v`, filling the panel under the toolbar.
@@ -115,6 +69,22 @@ pub fn stage<H: FilesHost + 'static>(s: &H, p: &Pal, session_id: &str, path: &st
     // (`max-height: 100%` with `object-fit: contain`).
     let box_w = (w - 48.0).max(0.0);
     let box_h = (box_w * nh as f32 / nw.max(1) as f32).min((h - 48.0).max(0.0)).round();
+    if is_fullscreen_video(s, session_id, path) {
+        return el()
+            .key("artifact-stage")
+            .grow(1.0)
+            .min_h(0.0)
+            .w_full()
+            .fill(p.layer1)
+            .center()
+            .child(
+                el().key("artifact-video-frame")
+                    .w(box_w)
+                    .h(box_h)
+                    .radius(4.0)
+                    .fill(Color::BLACK),
+            );
+    }
     let shown = v.controls_shown();
     let loading = v.is_loading();
     let (press_sid, press_path) = (session_id.to_owned(), path.to_owned());
@@ -125,6 +95,21 @@ pub fn stage<H: FilesHost + 'static>(s: &H, p: &Pal, session_id: &str, path: &st
         .radius(4.0)
         .clip_rounded(4.0)
         .fill(Color::BLACK)
+        .on_press(move |s: &mut H, tx: &mut Tx| on_stage_press(s, &press_sid, &press_path, tx))
+        .video(&v.player, SurfaceFit::Fit)
+        .children((!loading).then(|| controls::<H>(session_id, path, v, box_w, box_h, shown, false)));
+    let expand_shown = !loading && shown;
+    let mut expand = expand_button::<H>(session_id, path, expand_shown).absolute(box_w - 96.0, box_h - 72.0);
+    if !expand_shown {
+        expand = expand.inert();
+    }
+    // Keep outer ring and drop shadow off the clipped video element so `clip_rounded` does not clip them.
+    let frame = el()
+        .key("artifact-video-frame")
+        .w(box_w)
+        .h(box_h)
+        .radius(4.0)
+        .fill(Color::BLACK)
         .box_shadow(Pal::ring_out(p.border))
         .box_shadow(Shadow {
             y: 12.0,
@@ -133,17 +118,6 @@ pub fn stage<H: FilesHost + 'static>(s: &H, p: &Pal, session_id: &str, path: &st
             color: p.text.alpha(0.25),
             ..Shadow::default()
         })
-        .on_press_tx(move |s: &mut H, tx: &mut Tx| on_stage_press(s, &press_sid, &press_path, tx))
-        .video(&v.player, SurfaceFit::Fit)
-        .children((!loading).then(|| controls::<H>(session_id, path, v, box_w, box_h, shown)));
-    let mut expand = expand_button(p, shown).absolute(box_w - 96.0, box_h - 72.0);
-    if !shown {
-        expand = expand.inert();
-    }
-    let frame = el()
-        .key("artifact-video-frame")
-        .w(box_w)
-        .h(box_h)
         .child(picture)
         .child(expand);
     let sizer = s.files().stage_size.clone();
@@ -173,13 +147,68 @@ pub fn stage<H: FilesHost + 'static>(s: &H, p: &Pal, session_id: &str, path: &st
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .center()
                 .inert()
-                .child(rune_kit::Loader::new().size(16.0).build(kit(p)))
+                .child(rune_kit::Loader::new().size(16.0).build(&kit(p)))
         }))
+}
+
+/// Full-screen presentation of the active side-panel video, filling the host window over solid
+/// black with playback controls and an exit-fullscreen button in the player's control bar.
+pub fn fullscreen_overlay<H: FilesHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> Vec<El> {
+    let Some((sid, path, v)) = active_fullscreen(s) else {
+        return Vec::new();
+    };
+    let [win_w, win_h] = cx
+        .layout_size("artifact-video-fullscreen-stage")
+        .or_else(|| cx.layout_size("zoomed"))
+        .or_else(|| cx.layout_size("window"))
+        .unwrap_or([1280.0, 820.0]);
+    let shown = v.controls_shown();
+    let loading = v.is_loading();
+    let (press_sid, press_path) = (sid.to_owned(), path.to_owned());
+    let (move_sid, move_path) = (sid.to_owned(), path.to_owned());
+    let (hover_sid, hover_path) = (sid.to_owned(), path.to_owned());
+    let picture = el()
+        .key("artifact-video-fullscreen-media")
+        .w_full()
+        .h_full()
+        .fill(Color::BLACK)
+        .on_press(move |s: &mut H, tx: &mut Tx| on_stage_press(s, &press_sid, &press_path, tx))
+        .video(&v.player, SurfaceFit::Fit)
+        .children((!loading).then(|| controls::<H>(sid, path, v, win_w, win_h, shown, true)));
+    let stage = el()
+        .key("artifact-video-fullscreen-stage")
+        .role("dialog")
+        .label(opencode_kit::path::basename(path).to_owned())
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .fill(Color::BLACK)
+        .modal_tx(false, |s: &mut H, tx: &mut Tx| {
+            exit_fullscreen(s, tx);
+        })
+        .on_pointer_move_local(move |s: &mut H, _, tx| on_stage_pointer_move(s, &move_sid, &move_path, tx))
+        .on_hover_change(move |s: &mut H, inside, tx| on_stage_hover_change(s, &hover_sid, &hover_path, inside, tx))
+        .child(picture)
+        .children(loading.then(|| {
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .center()
+                .inert()
+                .child(rune_kit::Loader::new().size(16.0).build(&kit(p)))
+        }));
+    vec![stage]
 }
 
 /// Chromium's controls over a `w` x `h` clip: the scrim, the button row and the timeline. They
 /// fade out over 1 s when the clip plays on with the pointer resting, and back in at once.
-fn controls<H: FilesHost + 'static>(sid: &str, path: &str, v: &FileVideo, w: f32, h: f32, shown: bool) -> El {
+fn controls<H: FilesHost + 'static>(
+    sid: &str,
+    path: &str,
+    v: &FileVideo,
+    w: f32,
+    h: f32,
+    shown: bool,
+    fullscreen: bool,
+) -> El {
     let player = &v.player;
     let duration = player.duration().unwrap_or(0.0);
     let time = match v.scrub() {
@@ -224,8 +253,9 @@ fn controls<H: FilesHost + 'static>(sid: &str, path: &str, v: &FileVideo, w: f32
                 |v| v.player.set_muted(!v.player.muted()),
             ),
         })
-        // Chromium's fullscreen button keeps its place, hidden; Desktop's expand button lies over it.
-        .child(el().w(BUTTON).h(BUTTON))
+        // In the side panel, Desktop's expand button lies over this slot; in full screen, the
+        // exit-fullscreen button sits directly in the bar so it fades and scales with the controls.
+        .child(if fullscreen { exit_fullscreen_button::<H>() } else { el().w(BUTTON).h(BUTTON) })
         .child(button::<H>(sid, path, "media-more", &MORE, "Show more media controls", |_| {}));
     let bar = el()
         .key("media-controls")
@@ -306,7 +336,7 @@ fn button<H: FilesHost + 'static>(
 ) -> El {
     let (sid, path) = (sid.to_owned(), path.to_owned());
     button_shell(key, glyph, label)
-        .on_press_tx(move |s: &mut H, tx: &mut Tx| on_button_press(s, &sid, &path, press, tx))
+        .on_press(move |s: &mut H, tx: &mut Tx| on_button_press(s, &sid, &path, press, tx))
 }
 
 /// A control Chromium disables (`:disabled`): its glyph at 40 % opacity, no hover disc, no press.
@@ -371,8 +401,8 @@ fn timeline<H: FilesHost + 'static>(sid: &str, path: &str, v: &FileVideo, w: f32
 /// Desktop's expand button (`artifact-video-fullscreen`): a 48 pt hit area 96 in from the clip's
 /// right and 72 up from its bottom, where Chromium's fullscreen button sits, with a 36 pt disc
 /// that darkens to `rgb(0 0 0 / 0.55)` under the pointer and the white `outline-expand` glyph.
-fn expand_button(p: &Pal, shown: bool) -> El {
-    let _ = p;
+fn expand_button<H: FilesHost + 'static>(sid: &str, path: &str, shown: bool) -> El {
+    let (sid, path) = (sid.to_owned(), path.to_owned());
     el().key("artifact-video-fullscreen")
         .size(BUTTON, BUTTON)
         .center()
@@ -380,6 +410,9 @@ fn expand_button(p: &Pal, shown: bool) -> El {
         .role("button")
         .label_static(opencode_i18n::t!("plugin.file.view.fullscreen"))
         .help(opencode_i18n::t!("plugin.file.view.fullscreen").to_owned())
+        .on_press(move |s: &mut H, tx: &mut Tx| {
+            enter_fullscreen(s, &sid, &path, tx);
+        })
         .child(
             el().size(HOVER_DISC, HOVER_DISC)
                 .radius(HOVER_DISC / 2.0)
@@ -388,6 +421,36 @@ fn expand_button(p: &Pal, shown: bool) -> El {
                 .child(icon(&ic::OUTLINE_EXPAND, 20.0).color(Color::WHITE)),
         )
 }
+
+/// Exit full-screen control sitting in the fullscreen slot between mute and the overflow menu.
+fn exit_fullscreen_button<H: FilesHost + 'static>() -> El {
+    el().key("artifact-video-exit-fullscreen")
+        .size(BUTTON, BUTTON)
+        .center()
+        .role("button")
+        .label_static(opencode_i18n::t!("rune.files.video.exitFullscreen"))
+        .help(opencode_i18n::t!("rune.files.video.exitFullscreen").to_owned())
+        .on_press(|s: &mut H, tx: &mut Tx| {
+            exit_fullscreen(s, tx);
+        })
+        .child(
+            el().size(HOVER_DISC, HOVER_DISC)
+                .radius(HOVER_DISC / 2.0)
+                .hover(hover())
+                .hover_motion(
+                    Anim::new(Curve::tween(0.25, Easing::EASE)),
+                    Anim::new(Curve::tween(0.25, Easing::EASE)),
+                )
+                .center()
+                .child(icon(&EXIT_FULLSCREEN, 20.0).color(Color::WHITE)),
+        )
+}
+
+static EXIT_FULLSCREEN: Icon = Icon {
+    name: "media-exit-fullscreen",
+    view: 16.0,
+    body: r#"<path d="M7.5 13V8.75C7.5 8.61193 7.38807 8.5 7.25 8.5H3" stroke-linecap="round" stroke="currentColor"/><path d="M8.5 3V7.25C8.5 7.38807 8.61193 7.5 8.75 7.5H13" stroke-linecap="round" stroke="currentColor"/>"#,
+};
 
 static PLAY: Icon = Icon {
     name: "media-play",

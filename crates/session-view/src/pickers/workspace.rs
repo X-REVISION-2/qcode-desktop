@@ -5,8 +5,9 @@
 use std::collections::HashSet;
 
 use opencode_ui::focus::FocusExt as _;
-use rune::{Align, El, Key, KeyEvent, Side, Transition, Tx, col, el, icon, row, text};
+use rune::{Align, El, EscapeBand, Key, KeyEvent, Side, Transition, Tx, col, el, icon, row, text};
 use rune_theme_opencode::icons as ic;
+use rustc_hash::FxHashMap;
 
 use super::go_meter::{self, GoUsage};
 use super::{Item, PickerHost, Pickers};
@@ -70,11 +71,12 @@ impl ConsoleGroup {
 /// provider's name is Console's display value (`<workspace> / OpenCode` today): it is shown as
 /// sent and never read to decide anything.
 pub fn console_provider_group(pk: &Pickers) -> Option<ConsoleGroup> {
-    let is_console = |id: &str| pk.provider_integrations.get(id).map(String::as_str) == Some(CONSOLE_INTEGRATION);
-    if !pk.providers.contains_key(CONSOLE_INTEGRATION) || !is_console(CONSOLE_INTEGRATION) {
+    let cat = &*pk.catalog;
+    let is_console = |id: &str| cat.provider_integrations.get(id).map(String::as_str) == Some(CONSOLE_INTEGRATION);
+    if !cat.providers.contains_key(CONSOLE_INTEGRATION) || !is_console(CONSOLE_INTEGRATION) {
         return None;
     }
-    let provider_ids = pk.providers.keys().filter(|id| is_console(id)).cloned().collect();
+    let provider_ids = cat.providers.keys().filter(|id| is_console(id)).cloned().collect();
     Some(ConsoleGroup { provider_ids })
 }
 
@@ -147,7 +149,7 @@ pub(super) fn dispatch_header_menu<S: PickerHost>(s: &mut S, event: HeaderMenuEv
 /// active account first (`picker-header.tsx:74-76`).
 fn sorted_accounts(accounts: &[WorkspaceAccount]) -> Vec<WorkspaceAccount> {
     let mut out = accounts.to_vec();
-    out.sort_by(|a, b| {
+    out.sort_unstable_by(|a, b| {
         rune::text::compare_names(&a.label, &b.label).then_with(|| a.id.cmp(&b.id))
     });
     out
@@ -198,7 +200,7 @@ pub(super) fn lead_header<S: PickerHost>(
                 .hover(p.hover)
                 .press(p.pressed)
                 .transition(Transition::none())
-                .on_press_tx(|s: &mut S, tx: &mut Tx| {
+                .on_press(|s: &mut S, tx: &mut Tx| {
                     tx.instant();
                     dispatch_header_menu(s, HeaderMenuEvent::ToggleAccounts, tx);
                 })
@@ -212,6 +214,25 @@ pub(super) fn lead_header<S: PickerHost>(
                     }
                     tx.live_only();
                 });
+            }
+            if let HeaderMenu::Accounts { active: lit } = s.pickers().header_menu {
+                let scrim = opencode_ui::popover::scrim::<S>(s.knobs(), "model-account-scrim", |s: &mut S, tx: &mut Tx| {
+                    dispatch_header_menu(s, HeaderMenuEvent::Close, tx);
+                })
+                .a11y_hidden();
+                let surface = account_menu_surface::<S>(p, info, lit)
+                    .escape_band(EscapeBand::POPOVER)
+                    .on_escape(|s: &mut S, tx: &mut Tx| {
+                        tx.instant();
+                        dispatch_header_menu(s, HeaderMenuEvent::Close, tx);
+                        if tx.focused() != Some("picker-search") {
+                            tx.return_focus("model-dialog-account", tx.focus_visible());
+                        }
+                    });
+                let placed = pop::place(s.knobs(), surface, "model-dialog-account", Side::Bottom, Align::Start, 6.0);
+                btn = btn
+                    .portal(crate::portal::POPOVERS, scrim)
+                    .portal(crate::portal::POPOVERS, placed);
             }
             btn
         }
@@ -230,9 +251,27 @@ pub(super) fn lead_header<S: PickerHost>(
     };
     let now_ms = s.picker_now_ms();
     let go_el = info.go_usage.as_ref().map(|go| {
-        row().key("go-meter-wrap").pl(8.0).shrink().min_w(0.0).child(
-            go_meter::trigger::<S>(p, go, now_ms, go_open, first_row_key),
-        )
+        let mut trigger = go_meter::trigger::<S>(p, go, now_ms, go_open, first_row_key);
+        if let HeaderMenu::GoUsage { active: lit } = s.pickers().header_menu {
+            let scrim = opencode_ui::popover::scrim::<S>(s.knobs(), "go-meter-scrim", |s: &mut S, tx: &mut Tx| {
+                dispatch_header_menu(s, HeaderMenuEvent::Close, tx);
+            })
+            .a11y_hidden();
+            let surface = go_meter::popover::<S>(p, go, now_ms, lit == Some(0))
+                .escape_band(EscapeBand::POPOVER)
+                .on_escape(|s: &mut S, tx: &mut Tx| {
+                    tx.instant();
+                    dispatch_header_menu(s, HeaderMenuEvent::Close, tx);
+                    if tx.focused() != Some("picker-search") {
+                        tx.return_focus("go-meter-trigger", tx.focus_visible());
+                    }
+                });
+            let placed = pop::place(s.knobs(), surface, "go-meter-trigger", Side::Bottom, Align::End, 6.0);
+            trigger = trigger
+                .portal(crate::portal::POPOVERS, scrim)
+                .portal(crate::portal::POPOVERS, placed);
+        }
+        row().key("go-meter-wrap").pl(8.0).shrink().min_w(0.0).child(trigger)
     });
     let top_line = row()
         .key("model-dialog-header-line")
@@ -258,11 +297,6 @@ pub(super) fn lead_header<S: PickerHost>(
     col().key("model-dialog-header-label").w_full().gap(6.0).child(top_line).child(sub_line)
 }
 
-fn plan_badge(p: &Pal) -> El {
-    row().key("plan-go-wrap").px(2.0).child(pop::badge(p, opencode_i18n::t!("dialog.model.plan.go")))
-}
-
-/// The active connection in a provider group, with a dropdown for its other saved accounts.
 pub(super) fn provider_account_trigger<S: PickerHost>(s: &S, p: &Pal, provider: &str) -> Option<El> {
     let info = s.picker_provider_accounts(provider)?;
     let opened = matches!(&s.pickers().header_menu, HeaderMenu::ProviderAccounts { provider: current, .. } if current == provider);
@@ -272,7 +306,7 @@ pub(super) fn provider_account_trigger<S: PickerHost>(s: &S, p: &Pal, provider: 
         .h(20.0).max_w(ACCOUNT_MAX_W).pl(4.0).pr(2.0).gap(4.0).center_y().radius(4.0)
         .shrink().min_w(0.0).focusable(true).focus_inset(p)
         .fill(if opened { p.hover } else { rune::Color::TRANSPARENT }).hover(p.hover)
-        .on_press_tx(move |s: &mut S, tx: &mut Tx| {
+        .on_press(move |s: &mut S, tx: &mut Tx| {
             tx.instant();
             dispatch_header_menu(s, HeaderMenuEvent::ToggleProviderAccounts(key.clone()), tx);
         })
@@ -353,6 +387,10 @@ pub(super) fn header_menu_layer<S: PickerHost>(s: &S, p: &Pal) -> Vec<El> {
             vec![scrim, placed]
         }
     }
+}
+
+fn plan_badge(p: &Pal) -> El {
+    row().key("plan-go-wrap").px(2.0).child(pop::badge(p, opencode_i18n::t!("dialog.model.plan.go")))
 }
 
 fn account_menu_surface<S: PickerHost>(p: &Pal, info: &WorkspaceHeaderInfo, active: Option<usize>) -> El {
@@ -518,12 +556,15 @@ fn activate_lit_menu_item<S: PickerHost>(s: &mut S, tx: &mut Tx) -> bool {
 pub(super) fn apply_workspace_grouping(pk: &Pickers, items: Vec<Item>) -> Vec<Item> {
     let Some(group) = console_provider_group(pk) else { return items };
     let mut order: Vec<String> = Vec::new();
-    let mut by_group: std::collections::HashMap<String, Vec<Item>> = std::collections::HashMap::new();
+    let mut by_group: FxHashMap<String, Vec<Item>> = FxHashMap::default();
     for it in items {
-        if !by_group.contains_key(&it.group) {
-            order.push(it.group.clone());
+        if let Some(bucket) = by_group.get_mut(&it.group) {
+            bucket.push(it);
+        } else {
+            let key = it.group.clone();
+            order.push(key.clone());
+            by_group.insert(key, vec![it]);
         }
-        by_group.entry(it.group.clone()).or_default().push(it);
     }
     let mut out = Vec::new();
     let mut inserted_managed = false;
@@ -533,9 +574,14 @@ pub(super) fn apply_workspace_grouping(pk: &Pickers, items: Vec<Item>) -> Vec<It
                 continue;
             }
             inserted_managed = true;
-            let mut managed_groups: Vec<String> = order.iter().filter(|k| group.provider_ids.contains(*k)).cloned().collect();
-            managed_groups.sort_by_key(|k| workspace_provider_rank(k));
-            for (idx, mg) in managed_groups.into_iter().enumerate() {
+            let mut managed_groups: Vec<(usize, String)> = order
+                .iter()
+                .enumerate()
+                .filter(|(_, k)| group.provider_ids.contains(*k))
+                .map(|(i, k)| (i, k.clone()))
+                .collect();
+            managed_groups.sort_unstable_by_key(|(i, k)| (workspace_provider_rank(k), *i));
+            for (idx, (_, mg)) in managed_groups.into_iter().enumerate() {
                 let role = if idx == 0 { WorkspaceRole::Lead } else { WorkspaceRole::Sub };
                 if let Some(mut rows) = by_group.remove(&mg) {
                     for row in &mut rows {

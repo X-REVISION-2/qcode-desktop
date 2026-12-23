@@ -246,7 +246,7 @@ fn tab_bar(p: &Pal, models: bool) -> El {
         .label_static("Playground")
         .gap(4.0)
         .child(
-            tab(p, "UI", !models).on_press_tx(|s: &mut App, tx: &mut Tx| {
+            tab(p, "UI", !models).on_press(|s: &mut App, tx: &mut Tx| {
                 let Surface::Models { story } = state(s).surface else {
                     return;
                 };
@@ -259,7 +259,7 @@ fn tab_bar(p: &Pal, models: bool) -> El {
             }),
         )
         .child(
-            tab(p, "Models", models).on_press_tx(|s: &mut App, tx: &mut Tx| {
+            tab(p, "Models", models).on_press(|s: &mut App, tx: &mut Tx| {
                 if matches!(state(s).surface, Surface::Story) {
                     state_mut(s).surface = Surface::OpenModels;
                     tx.close_playground();
@@ -277,7 +277,7 @@ fn tab_bar(p: &Pal, models: bool) -> El {
         .hover(p.hover)
         .press(p.pressed)
         .child(icon(&DIALOG_CLOSE, 16.0).color(p.icon_muted))
-        .on_press_tx(|s: &mut App, tx: &mut Tx| {
+        .on_press(|s: &mut App, tx: &mut Tx| {
             if shows_models(s) {
                 hide_models(s, tx)
             } else {

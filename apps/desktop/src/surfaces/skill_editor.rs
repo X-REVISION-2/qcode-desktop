@@ -480,7 +480,7 @@ impl Feature<App> for SkillEditorFeature {
         builder.register_overlay(
             OverlayRegistration::<App>::new(OVERLAY)
                 .with_render(crate::overlays::layer::DIALOG, |s, cx| {
-                    view::view(s, crate::palette::pal(s.dark(cx)), cx)
+                    view::view(s, &crate::palette::pal(s.dark(cx)), cx)
                 })
                 .with_key(|s, ev, tx| {
                     if ev.key != Key::Escape || s.kernel.slots.get(&EDITOR).open.is_none() {

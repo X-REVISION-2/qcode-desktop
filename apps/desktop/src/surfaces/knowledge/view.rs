@@ -115,7 +115,7 @@ fn button(p: &Pal, key: &str, title: &str, action: impl Fn(&mut App, &mut Tx) + 
         .radius(5.0)
         .fill(p.layer2)
         .hover(p.hover)
-        .on_press_tx(action)
+        .on_press(action)
         .child(text(title.to_owned()).font(LABEL).color(p.text).truncate())
 }
 
@@ -520,7 +520,7 @@ fn network(s: &App, p: &Pal, graph: &Graph, nodes: &[&Node], selected: Option<&N
                 .label(label)
                 .focusable(true)
                 .focus_ring(1.0, 1.0, p.accent)
-                .on_press_tx(move |s: &mut App, tx| {
+                .on_press(move |s: &mut App, tx: &mut rune::Tx| {
                     state_mut(s).selected = Some(id.clone());
                     tx.instant();
                 })

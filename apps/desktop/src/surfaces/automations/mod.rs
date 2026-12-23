@@ -11,12 +11,15 @@ mod fold;
 pub mod format;
 mod list;
 mod parts;
+#[cfg(not(target_arch = "wasm32"))]
 mod samples;
 pub mod source;
+#[cfg(not(target_arch = "wasm32"))]
 mod story;
 pub mod view;
 
 use std::collections::BTreeMap;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 use opencode_kernel::{CommandEntry, Feature, KernelBuilder, OverlayRegistration, Slot};
@@ -59,9 +62,13 @@ pub struct State {
     pub mutate: MutatePhase,
     pub delete_modal: DeleteModal,
     pub results: Arc<Mutex<Vec<BgResult>>>,
+    /// Lock-free flag set after pushing into `results` so idle polls skip locking the mutex.
+    pub has_results: Arc<AtomicBool>,
     /// Armed refresh timer for background/open polling (interior mutability avoids dirtying the
     /// tracked slot on idle polls).
     pub wake: std::cell::Cell<source::PollWake>,
+    /// Last checked input version stamp gating open and background Automations polling.
+    pub poll_stamp: std::cell::Cell<Option<source::PollStamp>>,
 }
 
 impl Default for State {
@@ -76,7 +83,9 @@ impl Default for State {
             mutate: MutatePhase::Idle,
             delete_modal: DeleteModal::Closed,
             results: Arc::new(Mutex::new(Vec::new())),
+            has_results: Arc::new(AtomicBool::new(false)),
             wake: std::cell::Cell::new(source::PollWake::Idle),
+            poll_stamp: std::cell::Cell::new(None),
         }
     }
 }
@@ -131,7 +140,7 @@ pub fn open_new_automation(s: &mut App, prompt: Option<&str>, tx: &mut Tx) {
     let all = source::entries(s);
     let filtered = source::filtered_entries(s, &all);
     let selected = source::selected_entry(s, &filtered);
-    let Some((server, directory)) = source::draft_target(s, selected.as_ref()) else { return };
+    let Some((server, directory)) = source::draft_target(s, selected) else { return };
     if server != *crate::servers::runtime::active(s) {
         crate::servers::runtime::switch(s, &server);
     }
@@ -224,7 +233,7 @@ impl Feature<App> for AutomationsFeature {
         builder.register_overlay(
             OverlayRegistration::<App>::new(DELETE_OVERLAY_ID)
                 .with_render(crate::overlays::layer::ACTION_DIALOG, |s, cx| {
-                    let p = crate::palette::pal(s.dark(cx));
+                    let p = &crate::palette::pal(s.dark(cx));
                     delete_dialog::view(s, p, cx)
                 })
                 .with_dismiss(|s, tx| { cancel_delete(s, tx); }),

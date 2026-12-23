@@ -72,15 +72,19 @@ fn open_tab_menu(host: &mut dyn NarrowHost, uid: &str, press: PointerPress, tx: 
 /// hover overlay while its drawer is open.
 pub fn trigger<H: NarrowHost + 'static>(s: &H, p: &Pal) -> El {
     let current = s.current_tab_uid();
-    let tab = current.as_deref().and_then(|uid| s.narrow_tab(uid));
-    let (lead, title) = if s.knowledge_tab_selected() == Some(true) {
-        (icon(&ic::BRANCH, 16.0).color(p.icon), t!("knowledge.title").to_owned())
-    } else {
-        match &tab {
-            None => (icon(&SESSIONS_STACK, 16.0).color(p.icon), t!("home.title").to_owned()),
-            Some(t) if t.is_draft => (icon(&ic::EDIT, 16.0).color(p.icon), t.title.clone()),
-            Some(t) => (s.tab_avatar(p, &t.uid), t.title.clone()),
-        }
+    let (tab, avatar) = match current.as_deref().and_then(|uid| s.narrow_tab_with_avatar(p, uid)) {
+        Some((tab, avatar)) => (Some(tab), avatar),
+        None => (None, None),
+    };
+    let lead = match (&tab, avatar) {
+        (None, _) => icon(&SESSIONS_STACK, 16.0).color(p.icon),
+        (Some(t), _) if t.is_draft => icon(&ic::EDIT, 16.0).color(p.icon),
+        (Some(_), Some(avatar)) => avatar,
+        (Some(t), None) => s.tab_avatar(p, &t.uid),
+    };
+    let title = match &tab {
+        None => t!("home.title").to_owned(),
+        Some(t) => t.title.clone(),
     };
     let busy = tab.as_ref().is_some_and(|t| !t.is_draft && t.status == Some(NarrowTabStatus::Busy));
     let open = s.narrow_state().tabs.is_open();
@@ -99,7 +103,7 @@ pub fn trigger<H: NarrowHost + 'static>(s: &H, p: &Pal) -> El {
         .radius(6.0)
         .focus_inset(p)
         .no_window_drag()
-        .on_press_tx(|s: &mut H, tx: &mut Tx| toggle_tabs_drawer(s, tx))
+        .on_press(|s: &mut H, tx: &mut Tx| toggle_tabs_drawer(s, tx))
         .children(open.then(|| wash(p.hover, 6.0)))
         .child(row().key("avatar").size(16.0, 16.0).center().child(lead))
         .child(text(title).key("title").font(ROW).color(p.text).truncate().grow(1.0).shrink().min_w(0.0))
@@ -122,7 +126,7 @@ pub fn drawer<H: NarrowHost + 'static>(s: &H, p: &Pal) -> El {
     let new = button("narrow-tabs-new", None, &ic::PLUS, 16.0, t!("command.session.new"), p.text, p.icon)
         .focus_inset(p)
         .hover(p.layer2)
-        .on_press_tx(|s: &mut H, tx: &mut Tx| press_new_session(s, tx));
+        .on_press(|s: &mut H, tx: &mut Tx| press_new_session(s, tx));
     let mut home_row = button(
         "narrow-tabs-home",
         home.then_some(p.pressed),
@@ -134,7 +138,7 @@ pub fn drawer<H: NarrowHost + 'static>(s: &H, p: &Pal) -> El {
     )
     .w_full()
     .focus_inset(p)
-    .on_press_tx(|s: &mut H, tx: &mut Tx| press_home(s, tx));
+    .on_press(|s: &mut H, tx: &mut Tx| press_home(s, tx));
     if home {
         home_row = home_row.fill(p.layer2);
     }
@@ -147,7 +151,7 @@ pub fn drawer<H: NarrowHost + 'static>(s: &H, p: &Pal) -> El {
         .w_full()
         .focus_inset(p)
         .hover(p.layer2)
-        .on_press_tx(|s: &mut H, tx: &mut Tx| {
+        .on_press(|s: &mut H, tx: &mut Tx| {
             s.open_knowledge(tx);
             crate::tabs_drawer(s, TabsEvent::Close, tx);
         })
@@ -158,11 +162,11 @@ pub fn drawer<H: NarrowHost + 'static>(s: &H, p: &Pal) -> El {
         .min_w(0.0)
         .focus_inset(p)
         .hover(p.layer2)
-        .on_press_tx(|s: &mut H, tx: &mut Tx| press_settings(s, tx));
+        .on_press(|s: &mut H, tx: &mut Tx| press_settings(s, tx));
     let help = button("narrow-tabs-help", None, &ic::HELP, 14.0, t!("sidebar.help"), p.faint, p.icon_faint)
         .focus_inset(p)
         .hover(p.layer2)
-        .on_press_tx(|s: &mut H, tx: &mut Tx| press_help(s, tx));
+        .on_press(|s: &mut H, tx: &mut Tx| press_help(s, tx));
     let hairline = s.chrome().hairline;
     col()
         .key("narrow-tabs-drawer")
@@ -187,13 +191,16 @@ pub fn drawer<H: NarrowHost + 'static>(s: &H, p: &Pal) -> El {
         )
 }
 
-/// A drawer button: 28 tall, `px-2 gap-2`, 6 pt corners, `glyph` at `size` and `label`.
+/// A drawer button: 28 tall (44 tall under `touch_controls()`, matching `tab_row`),
+/// `px-2 gap-2`, 6 pt corners, `glyph` at `size` and `label`.
 fn button(key: &str, washed: Option<rune::Color>, glyph: &'static rune::Icon, size: f32, label: &str, ink: rune::Color, glyph_ink: rune::Color) -> El {
+    let h = if opencode_ui::style::touch_controls() { 44.0 } else { 28.0 };
     row()
         .key(key.to_owned())
         .role("button")
         .label(label.to_owned())
-        .h(28.0)
+        .min_h(h)
+        .h(h)
         .px(8.0)
         .gap(8.0)
         .center_y()
@@ -229,7 +236,7 @@ fn tab_row<H: NarrowHost + 'static>(s: &H, p: &Pal, t: &NarrowTab, current: Opti
         .focus_inset(p)
         // A middle click closes it, as the titlebar's tabs do (`TabNavItem`'s `auxclick`).
         .closable_tab(move |s: &mut H, tx: &mut Tx| close_tab(s, &middle, tx))
-        .on_press_tx(move |s: &mut H, tx: &mut Tx| pick_tab(s, &select, tx))
+        .on_press(move |s: &mut H, tx: &mut Tx| pick_tab(s, &select, tx))
         .children(active.then(|| wash(p.pressed, 6.0)))
         .child(row().size(16.0, 16.0).center().child(lead))
         .child(
@@ -254,7 +261,7 @@ fn tab_row<H: NarrowHost + 'static>(s: &H, p: &Pal, t: &NarrowTab, current: Opti
                 .focus_inset(p)
                 .center()
                 .pin(None, Some(0.0), Some(0.0), None)
-                .on_press_tx(move |s: &mut H, tx: &mut Tx| close_tab(s, &close, tx))
+                .on_press(move |s: &mut H, tx: &mut Tx| close_tab(s, &close, tx))
                 .child(icon(&ic::XMARK_SMALL, 16.0).color(p.icon_faint)),
         );
     if active {
@@ -273,7 +280,7 @@ pub fn wash(over: rune::Color, radius: f32) -> El {
 fn status_mark(p: &Pal, st: NarrowTabStatus) -> El {
     let dot = |c| el().size(7.0, 7.0).radius(3.5).fill(c);
     let mark = match st {
-        NarrowTabStatus::Busy => tab_busy_glyph(kit(p), 14.0),
+        NarrowTabStatus::Busy => tab_busy_glyph(&kit(p), 14.0),
         NarrowTabStatus::Attention => dot(p.warning),
         NarrowTabStatus::Unread => dot(p.bg_accent),
         NarrowTabStatus::Failed => dot(p.danger),

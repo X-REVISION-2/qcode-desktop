@@ -22,6 +22,7 @@ impl App {
                 | "reference.updated"
                 | "agent.updated"
                 | "shell-select.updated"
+                | "env_secret.updated"
         ) {
             return false;
         }
@@ -32,18 +33,31 @@ impl App {
         let active_dir = crate::connect::ConnectHost::agent_directory(self);
         let now = *self.clock;
 
-        if let Some(list) = match ty {
-            "provider.updated" => Some(crate::connect::PickerList::Providers),
-            "model.updated" => Some(crate::connect::PickerList::Models),
-            "config.updated" => Some(crate::connect::PickerList::Config),
-            "agent.updated" => Some(crate::connect::PickerList::Agents),
-            _ => None,
-        } {
+        let lists: &[crate::connect::PickerList] = match ty {
+            "provider.updated" => &[
+                crate::connect::PickerList::Providers,
+                crate::connect::PickerList::Models,
+            ],
+            "model.updated" => &[crate::connect::PickerList::Models],
+            "config.updated" => &[
+                crate::connect::PickerList::Config,
+                crate::connect::PickerList::Providers,
+                crate::connect::PickerList::Models,
+            ],
+            "agent.updated" => &[crate::connect::PickerList::Agents],
+            _ => &[],
+        };
+        if !lists.is_empty() {
             // Scope catalog invalidation and debounced refetches per directory
             // (`packages/app/src/runtime/server/sync.tsx:163`,
             // `packages/client/src/solid/data.ts:346-356,1460-1528`).
-            if crate::connect::picker_reads::on_updated(self, list, loc, server_dir.as_deref(), now, tx.as_deref_mut()) {
-                changed = true;
+            // Config and provider updates can also change the available model catalog,
+            // so coalesce Providers/Models refetches alongside them (unchanged payloads
+            // deduplicate by content_id with zero UI churn).
+            for &list in lists {
+                if crate::connect::picker_reads::on_updated(self, list, loc, server_dir.as_deref(), now, tx.as_deref_mut()) {
+                    changed = true;
+                }
             }
             if ty == "agent.updated" {
                 self.kernel.slots.get_mut(&crate::mentions::MENTIONS).invalidate_catalog(&server, loc);
@@ -61,6 +75,7 @@ impl App {
             ) {
                 changed = true;
             }
+            crate::settings::pages::go_usage::invalidate(self, &server);
         }
         if ty == "command.updated" {
             // Refresh composer slash commands on both location-scoped and locationless deferred
@@ -83,6 +98,10 @@ impl App {
             crate::settings::pages::behavior::on_config_updated(self, &server);
             crate::settings::pages::extensions::on_config_updated(self);
             crate::settings::pages::project_extensions::on_updated(self, loc);
+        }
+        if ty == "env_secret.updated" {
+            crate::settings::pages::secrets::on_updated(self);
+            changed = true;
         }
         if matches!(ty, "config.updated" | "shell-select.updated") {
             // Re-read `GET /api/config` + `GET /api/config/shell` on next terminal launch

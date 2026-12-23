@@ -82,6 +82,14 @@ rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
         providers_with_accounts(s);
     }),
     ("settings-models", |s| on(s, Page::Models)),
+    ("settings-roles", |s| {
+        s.settings.model_roles = Some(true);
+        on(s, Page::Roles);
+    }),
+    ("settings-secrets", |s| {
+        crate::session::meta::flags::set_fixture(s, None, "env_secrets", true);
+        on(s, Page::Secrets);
+    }),
     ("settings-extensions", |s| on(s, Page::Extensions)),
     // Extensions > Plugins matching official `app-dialog-settings--plugins` story (#64511).
     ("settings-extensions-plugins", |s| {
@@ -116,6 +124,16 @@ rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
         crate::start_location::answered(s, "/home/me".into());
     }),
     ("settings-appearance", |s| on(s, Page::Appearance)),
+    // Appearance with Renderer changed to CPU (shows the inline "Restart to apply" button).
+    ("settings-appearance-renderer-cpu", |s| {
+        on(s, Page::Appearance);
+        s.settings.renderer = crate::settings::Renderer::Cpu;
+    }),
+    // Appearance with Renderer changed to GPU (shows the inline "Restart to apply" button).
+    ("settings-appearance-renderer-gpu", |s| {
+        on(s, Page::Appearance);
+        s.settings.renderer = crate::settings::Renderer::Gpu;
+    }),
     ("settings-notifications", |s| on(s, Page::Notifications)),
     ("settings-shortcuts", |s| on(s, Page::Shortcuts)),
     ("settings-pairing", |s| on(s, Page::Plugin("pairing.pairing".into()))),

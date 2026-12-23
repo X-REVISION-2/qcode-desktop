@@ -58,7 +58,7 @@ pub(crate) fn switch(s: &App, p: &Pal) -> El {
                         .font(UI_MED)
                         .color(if selected { p.text } else { p.muted }),
                 )
-                .on_press_tx(move |s: &mut App, tx| select(s, mode, tx)),
+                .on_press(move |s: &mut App, tx: &mut rune::Tx| select(s, mode, tx)),
         );
     }
     tabs
@@ -83,7 +83,7 @@ fn button(p: &Pal, key: &str, label: &str) -> El {
 fn action(p: &Pal, key: &str, label: &'static str, f: impl Fn() -> Event + 'static) -> El {
     button(p, key, label)
         .child(text(label).font(UI_MED).color(p.text))
-        .on_press_tx(move |s: &mut App, tx| dispatch(s, f(), tx))
+        .on_press(move |s: &mut App, tx: &mut rune::Tx| dispatch(s, f(), tx))
 }
 
 mod navigation;
@@ -177,7 +177,7 @@ pub(crate) fn page(s: &App, p: &Pal, cx: &mut Cx<App>, bar: El) -> El {
         .fill(p.bg_deep)
         .child(bar)
         .child(content)
-        .children((wide && side).then(|| crate::view::sidebar::resize_handle(side_w)))
+        .children((wide && side).then(|| crate::view::sidebar::resize_handle(s, side_w)))
         .children(overlays)
 }
 
@@ -229,7 +229,7 @@ fn transcript(s: &App, chat: &Chat, p: &Pal, width: f32) -> El {
                         )
                         .color(p.icon_muted),
                     )
-                    .on_press_tx(move |s: &mut App, tx| {
+                    .on_press(move |s: &mut App, tx: &mut rune::Tx| {
                         tx.copy(answer.clone());
                         s.mark_copied(copy_key.clone(), tx);
                     }),
@@ -307,7 +307,7 @@ fn composer(s: &App, chat: &Chat, p: &Pal, width: f32, overlays: &mut Vec<El>) -
     )
     .child(icon(&ic::ARROW_UP, 16.0).color(p.q.submit_text))
     .disabled(!ready)
-    .on_press_tx(|s: &mut App, tx| dispatch(s, Event::Send, tx));
+    .on_press(|s: &mut App, tx: &mut rune::Tx| dispatch(s, Event::Send, tx));
     let controls = row()
         .w_full()
         .center_y()
@@ -455,5 +455,5 @@ fn models(s: &App, p: &Pal, chat: &Chat, width: f32, overlays: &mut Vec<El>) -> 
         tx.focus(FIELD, false);
         tx.instant();
     })
-    .build(kit(p), overlays)
+    .build(&kit(p), overlays)
 }

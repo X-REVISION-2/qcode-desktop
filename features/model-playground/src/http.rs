@@ -52,12 +52,12 @@ impl Reply {
 /// Posts the request and reads the reply.
 pub fn execute(request: Request) -> Reply {
     let started = Instant::now();
-    let agent: ureq::Agent = net_trust::agent_config_for(&request.url)
+    let config = net_trust::agent_config_for(&request.url)
         .timeout_global(Some(TIMEOUT))
         .http_status_as_error(false)
         .max_redirects(5)
-        .build()
-        .into();
+        .build();
+    let agent = net_trust::build_agent(config);
     let mut call = agent
         .post(&request.url)
         .header("content-type", "application/json")

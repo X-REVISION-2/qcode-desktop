@@ -196,7 +196,7 @@ pub(crate) fn transfer(s: &mut App, from: Route, to: Route) {
 // Only select levels the current provider actually offers. Unknown custom
 // presets may change more than reasoning and must never be chosen implicitly.
 pub(crate) fn strongest<'a>(s: &'a App, model: &ModelRef) -> Option<&'a str> {
-    let options = &s.pickers().models.iter().find(|m| m.id == model.id && m.provider == model.provider)?.variants;
+    let options = &s.pickers().catalog.models.iter().find(|m| m.id() == model.id && m.provider() == model.provider)?.variants;
     ["max", "xhigh", "high", "thinking", "medium"]
         .into_iter()
         .find_map(|level| options.iter().find(|v| v.eq_ignore_ascii_case(level)).map(String::as_str))
@@ -254,6 +254,7 @@ pub(crate) fn choose(s: &mut App, mode: Mode, tx: &mut Tx) {
                 }
             }
         }
+        #[cfg(not(target_arch = "wasm32"))]
         Some(Effect::ReleaseWordmark) if matches!(*s.route, Route::Draft(_)) => {
             // The alternate logo has no pin board, lodger, or invisible drag targets.
             s.kernel.slots.get_mut(&crate::egg::EGG).live = None;
@@ -333,7 +334,7 @@ pub(crate) fn start(s: &mut App, mut prompt: Prompt, tx: &mut Tx) {
         false,
     )
     .with_prompt(&prompt);
-    let staged = s.session(&id).and_then(|i| i.revert.as_ref()).is_some();
+    let staged = s.session(&id).and_then(|i| i.revert()).is_some();
     let model = prompt.model.clone();
     let write = if starting {
         s.start_write(id.clone(), prompt)
