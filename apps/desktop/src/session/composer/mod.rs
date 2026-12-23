@@ -4,6 +4,7 @@ pub mod dictation;
 pub mod dropzone;
 pub mod draft_guard;
 pub mod free_limit;
+pub mod go_limit;
 pub mod line_comments;
 pub mod location_missing;
 pub mod mentions;
@@ -11,6 +12,9 @@ pub mod modes;
 pub mod pickers;
 pub mod prompt_history;
 pub mod quote;
+pub mod secrets;
 pub mod slash;
 pub mod suggestions;
 pub mod undo;
+#[cfg(target_os = "windows")]
+pub(crate) mod win_clipboard;

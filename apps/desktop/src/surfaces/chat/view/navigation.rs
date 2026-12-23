@@ -26,7 +26,7 @@ pub(super) fn header(chat: &Chat, p: &Pal, side: bool) -> El {
             button(p, "chat-new", "New chat")
                 .help("New chat")
                 .child(icon(&ic::EDIT, 16.0).color(p.icon_muted))
-                .on_press_tx(|s: &mut App, tx| dispatch(s, Event::New, tx)),
+                .on_press(|s: &mut App, tx: &mut rune::Tx| dispatch(s, Event::New, tx)),
         );
     }
     header
@@ -41,7 +41,7 @@ pub(super) fn sidebar(book: &Library, p: &Pal, width: f32, wide: bool) -> El {
         crate::keymap::Bind::TabNew.keycaps(),
         false,
     )
-    .on_press_tx(|s: &mut App, tx| dispatch(s, Event::New, tx));
+    .on_press(|s: &mut App, tx: &mut rune::Tx| dispatch(s, Event::New, tx));
     let search = row()
         .key("chat-search")
         .w_full()
@@ -68,7 +68,7 @@ pub(super) fn sidebar(book: &Library, p: &Pal, width: f32, wide: bool) -> El {
             button(p, "clear-chat-filter", "Clear search")
                 .px(4.0)
                 .child(icon(&ic::CLOSE, 14.0).color(p.muted))
-                .on_press_tx(|s: &mut App, tx| {
+                .on_press(|s: &mut App, tx: &mut rune::Tx| {
                     editing(s).search = TextEdit::default();
                     tx.focus("chat-filter", false);
                 })
@@ -117,7 +117,7 @@ pub(super) fn sidebar(book: &Library, p: &Pal, width: f32, wide: bool) -> El {
                         .px(6.0)
                         .h(24.0)
                         .child(icon(&ic::CLOSE, 14.0).color(p.muted))
-                        .on_press_tx(|s: &mut App, tx| {
+                        .on_press(|s: &mut App, tx: &mut rune::Tx| {
                             dispatch(s, Event::Show(Panel::History), tx)
                         }),
                 )
@@ -137,7 +137,7 @@ pub(super) fn sidebar(book: &Library, p: &Pal, width: f32, wide: bool) -> El {
                 .h(24.0)
                 .px(5.0)
                 .child(icon(&ic::TRASH, 15.0).color(p.icon_muted))
-                .on_press_tx(move |s: &mut App, tx| {
+                .on_press(move |s: &mut App, tx: &mut rune::Tx| {
                     dispatch(s, Event::Show(Panel::Delete(id.clone())), tx)
                 });
             item = item
@@ -153,7 +153,7 @@ pub(super) fn sidebar(book: &Library, p: &Pal, width: f32, wide: bool) -> El {
                         .grow(1.0)
                         .min_w(0.0)
                         .hover(Color::TRANSPARENT)
-                        .on_press_tx(move |s: &mut App, tx| {
+                        .on_press(move |s: &mut App, tx: &mut rune::Tx| {
                             dispatch(s, Event::Open(open.clone()), tx)
                         })
                         .child(

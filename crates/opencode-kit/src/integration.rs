@@ -91,12 +91,13 @@ pub struct Connection {
     pub id: String,
     /// The account's label, or `$NAME` for a variable.
     pub label: String,
-    /// The signed-in identity, when the server can identify it.
-    pub identity: Option<String>,
     /// `key`, `oauth` or `external` for a credential.
     pub method: String,
     /// Set when the connection needs a fresh sign-in.
     pub status: Option<ConnectionStatus>,
+    /// Experimental: the configured identity this sign-in belongs to (`experimental.identity`),
+    /// shared by every provider and MCP server that uses it.
+    pub identity: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -115,6 +116,8 @@ pub struct Authorization {
     pub code: bool,
     /// The sign-in also takes the redirect URL pasted from the browser.
     pub paste: bool,
+    /// A note the provider wants shown while the user signs in, such as terms that apply.
+    pub notice: Option<String>,
     pub created: i64,
     pub expires: i64,
 }
@@ -162,14 +165,28 @@ impl Integration {
     /// The methods the dialog offers, as the TUI orders them: sign-ins first, API keys last
     /// (`connectMethods`). Environment variables connect nothing from here.
     pub fn connect_methods(&self) -> Vec<Method> {
-        let mut out: Vec<Method> = self.methods.iter().filter(|m| m.kind != MethodKind::Env).cloned().collect();
-        out.sort_by_key(|m| m.kind == MethodKind::Key);
+        let count = self.methods.iter().filter(|m| m.kind != MethodKind::Env).count();
+        let mut out = Vec::with_capacity(count);
+        out.extend(
+            self.methods
+                .iter()
+                .filter(|m| !matches!(m.kind, MethodKind::Env | MethodKind::Key))
+                .cloned(),
+        );
+        out.extend(self.methods.iter().filter(|m| m.kind == MethodKind::Key).cloned());
         out
     }
 
     /// The stored credentials, the active one first, as the server lists them.
     pub fn accounts(&self) -> Vec<&Connection> {
         self.connections.iter().filter(|c| c.credential).collect()
+    }
+
+    /// The sign-in of an identity among the accounts, if any: an identity has only that one.
+    pub fn identity_account(&self) -> Option<&Connection> {
+        self.connections
+            .iter()
+            .find(|c| c.credential && c.identity.as_deref().is_some_and(|id| !id.is_empty()))
     }
 }
 
@@ -184,8 +201,8 @@ fn s(v: &Value, key: &str) -> Option<String> {
     v[key].as_str().map(str::to_owned)
 }
 
-fn list(v: &Value) -> Vec<Value> {
-    v["data"].as_array().or_else(|| v.as_array()).cloned().unwrap_or_default()
+fn list(v: &Value) -> &[Value] {
+    v["data"].as_array().or_else(|| v.as_array()).map_or(&[], Vec::as_slice)
 }
 
 pub fn parse_integration(v: &Value) -> Integration {
@@ -240,7 +257,7 @@ fn parse_field(v: &Value) -> Option<Field> {
         hidden: v["hidden"].as_bool().unwrap_or(false),
         custom: v["custom"].as_bool().unwrap_or(false),
         placeholder: s(v, "placeholder"),
-        default: Some(v["default"].clone()).filter(|d| !d.is_null()),
+        default: v.get("default").filter(|d| !d.is_null()).cloned(),
         options,
         when,
         min_items: v["minItems"].as_u64().map(|n| n as usize),
@@ -266,6 +283,7 @@ pub fn parse_authorization(v: &Value) -> Authorization {
         instructions: s(d, "instructions").unwrap_or_default(),
         code: d["mode"].as_str() == Some("code"),
         paste: d["paste"].as_bool().unwrap_or(false),
+        notice: s(d, "notice").filter(|n| !n.is_empty()),
         created: d["time"]["created"].as_i64().unwrap_or(0),
         expires: d["time"]["expires"].as_i64().unwrap_or(0),
     }
@@ -344,8 +362,12 @@ impl Server {
         timeout: Option<Duration>,
     ) -> Result<(u16, Option<Value>, String), String> {
         let path = with_location_query(path, directory);
-        let mut extra: Vec<(&str, &str)> = Vec::with_capacity(headers.len() + 1);
-        if let Some(dir) = directory.filter(|d| !d.is_empty() && d.is_ascii() && !d.bytes().any(|b| b < 0x20 || b == 0x7f)) {
+        // Match `session_ops.rs` (`write_form`), `packages/client/src/solid/data.ts:201`, and
+        // `packages/server/src/location.ts:94`: percent-encode `x-opencode-directory` so Unicode
+        // and `%`-containing project paths survive HTTP header transport on both Web and native.
+        let encoded_dir = directory.filter(|d| !d.is_empty()).map(encode_component);
+        let mut extra: Vec<(&str, &str)> = Vec::with_capacity(headers.len() + usize::from(encoded_dir.is_some()));
+        if let Some(dir) = encoded_dir.as_deref() {
             extra.push(("x-opencode-directory", dir));
         }
         for (k, v) in headers {
@@ -400,7 +422,7 @@ impl Server {
             .map_err(|e| e.to_string())?;
         let status = answer.status;
         let text = String::from_utf8_lossy(&answer.body).into_owned();
-        let json = serde_json::from_slice::<Value>(&answer.body).ok();
+        let json = crate::json::from_slice::<Value>(&answer.body).ok();
         Ok((status, json, text))
     }
 

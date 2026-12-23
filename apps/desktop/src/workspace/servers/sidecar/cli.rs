@@ -19,6 +19,10 @@ use std::time::Duration;
 
 use opencode_servers::sidecar::ConnectMode;
 
+/// Canonical internal error returned when no OpenCode CLI executable can be resolved.
+pub(super) const ERR_CLI_NOT_FOUND: &str =
+    "OpenCode CLI executable not found. Install OpenCode or run opencode serve --service.";
+
 /// The first --version after an update can take several seconds while antivirus scans it
 /// (desktop-cli.ts:17).
 const RUN_TIMEOUT: Duration = Duration::from_secs(30);
@@ -46,6 +50,7 @@ enum ResolveState {
 }
 
 static CLI_STATE: OnceLock<Mutex<ResolveState>> = OnceLock::new();
+static BUNDLED_VERSION_FILE: OnceLock<Option<String>> = OnceLock::new();
 
 /// Resolves the CLI executable (caching successes, retrying failures on the next call).
 pub(super) fn resolve(env: &BTreeMap<String, String>, isolated: bool) -> Result<ResolvedCli, String> {
@@ -119,6 +124,25 @@ pub(super) fn resolve_fast(env: &BTreeMap<String, String>, isolated: bool) -> Op
     find_system_or_official_cli(env)
 }
 
+/// Fast non-spawning CLI version lookup for `Server.Version()`: returns the cached resolved
+/// CLI version when already resolved, else caches a single read of `opencode-cli.version`
+/// beside a bundled CLI (including on the `beta` channel) without running `--version`.
+pub(super) fn resolve_version_fast(isolated: bool) -> Option<String> {
+    if let Some(lock) = CLI_STATE.get()
+        && let Ok(state) = lock.lock()
+        && let ResolveState::Resolved(cli) = &*state
+        && let Some(version) = cli.version.as_deref().map(str::trim).filter(|v| !v.is_empty())
+    {
+        return Some(version.to_owned());
+    }
+    if isolated {
+        return find_bundled_cli(true).and_then(|p| read_bundled_version_file(&p));
+    }
+    BUNDLED_VERSION_FILE
+        .get_or_init(|| find_bundled_cli(false).and_then(|p| read_bundled_version_file(&p)))
+        .clone()
+}
+
 /// Synchronous read of opencode-cli.version beside a bundled CLI for the fast initial probe
 /// (packages/desktop/src/main/service/sidecar-probe.ts:18-36). Returns None when no bundled
 /// CLI is present or when running on the beta channel.
@@ -134,7 +158,7 @@ fn build_channel() -> &'static str {
     option_env!("OPENCODE_RUNE_BUILD_CHANNEL").unwrap_or("dev")
 }
 
-fn packaged() -> bool {
+pub(super) fn packaged() -> bool {
     !cfg!(debug_assertions)
 }
 
@@ -183,8 +207,7 @@ pub(super) fn should_retry_ensure(version: Option<&str>, message: &str) -> bool 
     if version.is_some() {
         return false;
     }
-    message == "Background service failed to start"
-        || message == "Timed out waiting for the background service to start"
+    message == super::service::ERR_START_FAILED || super::service::is_timed_out_error(message)
 }
 
 /// stageName (packages/desktop/src/main/service/cli-version.ts:34-36).
@@ -280,7 +303,7 @@ fn resolve_uncached(env: &BTreeMap<String, String>, isolated: bool) -> Result<Re
         return Ok(ResolvedCli { version: None, command, staged_binary: None, bundled: false });
     }
 
-    Err("OpenCode CLI executable not found. Install OpenCode or run opencode serve --service.".into())
+    Err(ERR_CLI_NOT_FOUND.into())
 }
 
 fn find_bundled_cli(isolated: bool) -> Option<PathBuf> {
@@ -295,6 +318,9 @@ fn find_bundled_cli(isolated: bool) -> Option<PathBuf> {
     candidates.push(exe_dir.join(name));
     #[cfg(target_os = "linux")]
     if let Some(prefix) = exe_dir.parent() {
+        if build_channel() == "stable" {
+            candidates.push(prefix.join("share").join("opencode").join(name));
+        }
         candidates.push(prefix.join("share").join("opencode-rune").join(name));
     }
     candidates.into_iter().find(|p| p.is_file())
@@ -392,15 +418,17 @@ fn stage_cli(source: &Path, version: &str) -> Result<PathBuf, String> {
 /// Looks up the user's installed opencode CLI (resolved PATH, standard install dirs, then
 /// official OpenCode Desktop's staged/bundled CLI).
 fn find_system_or_official_cli(env: &BTreeMap<String, String>) -> Option<Vec<String>> {
+    let current_exe = std::env::current_exe().ok().and_then(|p| std::fs::canonicalize(p).ok());
+    let current_exe = current_exe.as_deref();
     // 1. Search PATH (using the login-shell PATH loaded on Unix).
     if let Some(path_var) = env.get("PATH").or_else(|| env.get("Path"))
-        && let Some(cmd) = search_path(path_var, "opencode")
+        && let Some(cmd) = search_path(path_var, current_exe)
     {
         return Some(cmd);
     }
 
     // 2. Standard user install locations.
-    let bin_name = if cfg!(windows) { "opencode.exe" } else { "opencode" };
+    let bin_name = cli_binary_name();
     let mut candidates = Vec::new();
     if let Some(home) = rune::dirs::home_from(|k| std::env::var_os(k)) {
         candidates.push(home.join(".opencode").join("bin").join(bin_name));
@@ -417,7 +445,7 @@ fn find_system_or_official_cli(env: &BTreeMap<String, String>) -> Option<Vec<Str
         candidates.push(PathBuf::from("/usr/local/bin/opencode"));
         candidates.push(PathBuf::from("/usr/bin/opencode"));
     }
-    if let Some(found) = candidates.into_iter().find(|p| p.is_file()) {
+    if let Some(found) = candidates.into_iter().find(|p| p.is_file() && !is_desktop_self_or_packaged_gui(p, current_exe)) {
         return Some(command_for_path(&found));
     }
 
@@ -430,7 +458,32 @@ fn find_system_or_official_cli(env: &BTreeMap<String, String>) -> Option<Vec<Str
     find_official_app_cli().map(|p| command_for_path(&p))
 }
 
-// npm qcode builds use the local channel (opencode/packaging/qcode/build.mjs).
+/// The desktop app's own executable, or the packaged desktop's `<prefix>/bin/opencode` (the Linux
+/// stable package, which always ships `<prefix>/share/opencode/apparmor-profile`, and its bundled
+/// CLI `<prefix>/share/opencode/opencode-cli` unless built without one): neither is a
+/// standalone CLI to start as the server. `current_exe` is already canonical.
+fn is_desktop_self_or_packaged_gui(path: &Path, current_exe: Option<&Path>) -> bool {
+    let canonical = std::fs::canonicalize(path).ok();
+    if let (Some(cur), Some(real)) = (current_exe, canonical.as_deref())
+        && real == cur
+    {
+        return true;
+    }
+    #[cfg(target_os = "linux")]
+    for p in [Some(path), canonical.as_deref()].into_iter().flatten() {
+        if p.file_name().is_some_and(|n| n == "opencode")
+            && let Some(bin) = p.parent().filter(|b| b.file_name().is_some_and(|n| n == "bin"))
+            && let Some(prefix) = bin.parent()
+        {
+            let share = prefix.join("share").join("opencode");
+            if share.join("apparmor-profile").is_file() || share.join("opencode-cli").is_file() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 pub(super) fn qcode_command(env: &BTreeMap<String, String>, isolated: bool) -> Option<Vec<String>> {
     if isolated || (!packaged() && (
         env.get("OPENCODE_DESKTOP_REUSE_SERVER").is_some_and(|v| v == "1") ||
@@ -438,10 +491,10 @@ pub(super) fn qcode_command(env: &BTreeMap<String, String>, isolated: bool) -> O
     )) {
         return None;
     }
-    env.get("PATH").or_else(|| env.get("Path")).and_then(|path| search_path(path, "qcode"))
+    env.get("PATH").or_else(|| env.get("Path")).and_then(|path| search_named_path(path, "qcode"))
 }
 
-fn search_path(path_var: &str, name: &str) -> Option<Vec<String>> {
+fn search_named_path(path_var: &str, name: &str) -> Option<Vec<String>> {
     #[cfg(windows)]
     let binary = format!("{name}.exe");
     #[cfg(not(windows))]
@@ -457,6 +510,33 @@ fn search_path(path_var: &str, name: &str) -> Option<Vec<String>> {
         if fallback_cmd.is_none() {
             for ext in ["cmd", "bat"] {
                 let candidate = dir.join(format!("{name}.{ext}"));
+                if candidate.is_file() {
+                    fallback_cmd = Some(candidate);
+                    break;
+                }
+            }
+        }
+    }
+    #[cfg(windows)]
+    return fallback_cmd.map(|p| command_for_path(&p));
+    #[cfg(not(windows))]
+    None
+}
+
+fn cli_binary_name() -> &'static str { if cfg!(windows) { "opencode.exe" } else { "opencode" } }
+
+fn search_path(path_var: &str, current_exe: Option<&Path>) -> Option<Vec<String>> {
+    #[cfg(windows)]
+    let mut fallback_cmd: Option<PathBuf> = None;
+    for dir in std::env::split_paths(path_var) {
+        let exe = dir.join(cli_binary_name());
+        if exe.is_file() && !is_desktop_self_or_packaged_gui(&exe, current_exe) {
+            return Some(command_for_path(&exe));
+        }
+        #[cfg(windows)]
+        if fallback_cmd.is_none() {
+            for ext in ["opencode.cmd", "opencode.bat"] {
+                let candidate = dir.join(ext);
                 if candidate.is_file() {
                     fallback_cmd = Some(candidate);
                     break;

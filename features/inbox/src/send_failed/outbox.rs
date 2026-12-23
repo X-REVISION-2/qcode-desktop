@@ -3,6 +3,7 @@
 //! request and editable draft are committed. One outbox per server, shared by its windows: a
 //! window that closes mid-send leaves its prompts to the others and to the next launch.
 
+use std::cell::RefCell;
 use std::time::Duration;
 
 use opencode_kit::client::Write;
@@ -13,66 +14,130 @@ pub(super) use super::machine::Operation;
 use super::store::{self, Forward, Mail, Store};
 use super::{AfterCheck, Event, Log, Phase, Retry, SendFailedHost, Sent, State, machine};
 
+const MAX_LISTENED_TOKENS: usize = 64;
+thread_local! { static LISTENED_TOKENS: RefCell<Vec<(u64, String)>> = const { RefCell::new(Vec::new()) }; }
+
+fn note_listened(unsent: &Log, server: &str, token: u64) {
+    if token != 0 {
+        LISTENED_TOKENS.with_borrow_mut(|s| {
+            if !s.iter().any(|(t, srv)| *t == token && srv == server) {
+                if s.len() >= MAX_LISTENED_TOKENS { s.clear(); }
+                s.push((token, server.to_owned()));
+            }
+        });
+    }
+    unsent.listened_token.set(Some(token));
+}
+
+fn ensure_listened(host: &dyn SendFailedHost, server: &str, token: u64) {
+    let unsent = host.unsent_untracked();
+    if token != 0 && LISTENED_TOKENS.with_borrow(|s| s.iter().any(|(t, srv)| *t == token && srv == server)) {
+        unsent.listened_token.set(Some(token));
+        return;
+    }
+    let Some(waker) = host.waker() else { return };
+    store::listen(server, Some(waker));
+    note_listened(unsent, server, token);
+}
+
 impl Log {
+    /// Session IDs referenced by any entry currently retained in this outbox log.
+    pub fn session_ids(&self) -> impl Iterator<Item = &str> {
+        self.sent.iter().map(|s| s.session.as_str())
+    }
+
     /// Another window's outbox of the same server, joining this one (`windows::peer`): prompts
-    /// this copy doesn't hold yet come in.
+    /// this copy doesn't hold yet come in, keeping `Open` whenever either side already loaded
+    /// this server's rows and merging any in-flight reads so nothing stays stuck in `Reading`.
     pub fn absorb(&mut self, from: Log) {
+        self.restores.extend(from.restores);
         for s in from.sent {
-            if !self.sent.iter().any(|x| x.id == s.id) {
+            if !self.store.cancelled(&s.id) && !self.sent.iter().any(|x| x.id == s.id) {
                 self.sent.push(s);
             }
         }
+        self.sent.retain(|s| !from.store.cancelled(&s.id));
         self.sent.sort_by_key(|s| s.seq);
-        if self.store == Store::Memory {
-            self.store = from.store;
-        }
+        self.store.absorb(from.store);
+        self.listened_token.set(None);
     }
 }
 
 /// The window's server's outbox: its stored prompts are read on the storage thread, after
 /// the first frame, and come in through [`super::poll_sends`].
 pub fn open_outbox(host: &mut dyn SendFailedHost) {
-    if !host.live_allow_send() {
-        return;
-    }
+    if !host.live_allow_send() { return; }
     let Some(server) = host.live_server() else { return };
-    let base = server.base;
-    *host.unsent_mut() = Log::default();
-    if !host.persists() {
+    let (base, waker, token) = (server.base, host.waker(), host.peer_token());
+    let has_waker = waker.is_some();
+    if host.unsent_untracked().store.server() == Some(base.as_str()) {
+        let wake_now = host.unsent_untracked().store.has_ready_read() || store::has_mail();
+        store::listen(&base, waker.clone());
+        if has_waker { note_listened(host.unsent_untracked(), &base, token); }
+        if wake_now && let Some(w) = waker { w(); }
         return;
     }
-    let waker = host.waker();
+    if let Some(prev) = host.unsent_untracked().store.server() { opencode_storage::release_outbox_lease(prev); }
+    *host.unsent_mut() = Log::default();
+    if !host.persists() { return; }
     let window = host.window_id().to_owned();
     store::listen(&base, waker);
-    host.with_storage(store::read_op(&base, &window));
-    host.unsent_mut().store = Store::Reading { server: base };
+    if has_waker { note_listened(host.unsent_untracked(), &base, token); }
+    let op = host.unsent_mut().store.start_read(base, &window);
+    host.with_storage(op);
 }
 
 /// This window is woken when the storage thread answers its server's outbox.
 pub fn listen_outbox(host: &dyn SendFailedHost) {
-    if let Some(server) = host.unsent().store.server() {
-        store::listen(server, host.waker());
+    let unsent = host.unsent_untracked();
+    if let Some(server) = unsent.store.server() {
+        let waker = host.waker();
+        let has_waker = waker.is_some();
+        store::listen(server, waker.clone());
+        if has_waker { note_listened(unsent, server, host.peer_token()); }
+        if (unsent.store.has_ready_read() || store::has_mail()) && let Some(w) = waker { w(); }
     }
 }
 
 /// What the storage thread sent back for this server: its stored prompts, a row that couldn't
 /// be saved, a writer that was gone.
 pub(super) fn take_mail(host: &mut dyn SendFailedHost) -> bool {
-    let Some(server) = host.unsent().store.server().map(str::to_owned) else { return false };
-    store::listen(&server, host.waker());
-    let mail = store::take(&server);
-    let changed = !mail.is_empty();
-    for m in mail {
-        match m {
-            Mail::Read(rows) => stored_prompts(host, &server, rows),
-            Mail::NotSaved { id, handoff } => {
-                if let Some(s) = host.unsent_mut().sent.iter_mut().find(|s| s.id == id) {
-                    s.row = store::Row::None;
+    let (server, read_ready, mail_ready) = {
+        let unsent = host.unsent_untracked();
+        let Some(server) = unsent.store.server() else { return false };
+        let token = host.peer_token();
+        if unsent.listened_token.get() != Some(token) {
+            ensure_listened(host, server, token);
+        }
+        let read_ready = unsent.store.has_ready_read();
+        let mail_ready = store::has_mail();
+        if !read_ready && !mail_ready {
+            return false;
+        }
+        (server.to_owned(), read_ready, mail_ready)
+    };
+    let mut changed = false;
+    if read_ready {
+        let (oks, errs): (Vec<_>, Vec<_>) = host.unsent_mut().store.take_ready_reads().into_iter().partition(Result::is_ok);
+        for rows in oks.into_iter().chain(errs) {
+            stored_prompts(host, &server, rows);
+            changed = true;
+        }
+    }
+    if mail_ready {
+        let mail = store::take(&server);
+        changed |= !mail.is_empty();
+        for m in mail {
+            match m {
+                Mail::NotSaved { id, handoff } => {
+                    if let Some(s) = host.unsent_mut().sent.iter_mut().find(|s| s.id == id) {
+                        s.row = store::Row::None;
+                    }
+                    super::step_send(host, &id, Event::NotSaved { handoff });
                 }
-                super::step_send(host, &id, Event::NotSaved { handoff });
-            }
-            Mail::NotSent { id, handoff } => {
-                super::step_send(host, &id, Event::NotSent { why: "waiting for connection", handoff });
+                Mail::NotSent { id, handoff } => {
+                    super::step_send(host, &id, Event::NotSent { why: "waiting for connection", handoff });
+                }
             }
         }
     }
@@ -85,15 +150,27 @@ fn stored_prompts(host: &mut dyn SendFailedHost, server: &str, rows: Result<Vec<
     let rows = match rows {
         Ok(rows) => rows,
         Err(e) => {
-            // Storage that can't keep them: this run's outbox lives in memory.
-            eprintln!("opencode-rune: outbox not readable, kept in memory: {e}");
-            host.unsent_mut().store = Store::Memory;
+            // Storage that can't keep them: fall back to memory only when no other read for this
+            // server is still in flight (never downgrade an already-open store).
+            let fell_back = {
+                let unsent = host.unsent_mut();
+                let can_fallback = matches!(&unsent.store, Store::Reading { server: s, load } if s.as_str() == server && load.reads.is_empty());
+                if can_fallback {
+                    eprintln!("opencode-rune: outbox not readable, kept in memory: {e}");
+                    unsent.store = Store::Memory;
+                }
+                can_fallback
+            };
+            if fell_back {
+                show_outbox(host);
+                pump_outbox(host);
+            }
             return;
         }
     };
     {
         let unsent = host.unsent_mut();
-        if !matches!(unsent.store, Store::Reading { .. }) && unsent.store != (Store::Open { server: server.to_owned() }) {
+        if unsent.store.server() != Some(server) {
             return;
         }
         unsent.store = Store::Open { server: server.to_owned() };
@@ -125,9 +202,9 @@ pub fn show_outbox(host: &mut dyn SendFailedHost) {
         if already_in_inbox {
             continue;
         }
+        let delivery = s.prompt.as_ref().and_then(|p| p.delivery).unwrap_or(Delivery::Steer);
         let has_steering = host.inboxes().get(&s.session).is_some_and(|i| i.steering().next().is_some());
-        if s.inbox && has_steering {
-            let delivery = s.prompt.as_ref().and_then(|p| p.delivery).unwrap_or(Delivery::Steer);
+        if s.inbox && (delivery == Delivery::Queue || has_steering || host.is_session_busy(&s.session)) {
             let item = InboxItem { id: s.id.clone(), text: s.draft.text.clone(), files: s.files.clone(), delivery };
             let later_pos = (delivery == Delivery::Queue)
                 .then(|| {
@@ -141,17 +218,22 @@ pub fn show_outbox(host: &mut dyn SendFailedHost) {
                 .flatten();
             let inbox = host.inboxes_mut().entry(s.session.clone()).or_default();
             match later_pos {
-                Some(at) => inbox.items.insert(at, item),
+                Some(at) => inbox.insert_at(at, item),
                 None => inbox.upsert(item),
+            }
+            opencode_kit::model::set_user_files(&s.id, s.files.clone());
+            opencode_kit::mention::set_user_path_attachments(&s.id, s.paths.clone());
+            if let Some(p) = &s.prompt {
+                opencode_kit::model::set_user_comments(&s.id, p.comments.clone());
             }
             continue;
         }
         let t = host
             .transcripts_mut()
             .entry(s.session.clone())
-            .or_insert_with(|| Transcript { session: s.session.clone(), messages: vec![] });
+            .or_insert_with(|| Transcript::new(s.session.clone(), vec![]));
         if !t.messages.iter().any(|m| m.id() == s.id) {
-            let msg = Message::User { id: s.id.clone(), text: s.draft.text.clone() };
+            let msg = Message::User { id: s.id.clone(), text: s.draft.text.clone().into() };
             let later_pos = t
                 .messages
                 .iter()
@@ -284,7 +366,7 @@ fn enqueue_prompt_as(host: &mut dyn SendFailedHost, mut sent: Sent, write: Write
     if host.is_session_here(&sent.session)
         && !host.composer().text.is_empty()
         && Entry::of(host.composer()) == sent.draft
-        && host.unsent().store != Store::Memory
+        && !host.unsent().store.is_memory()
         && let Some(key) = host.active_draft_document()
     {
         let rev = host.hand_off_draft_doc(&key);
@@ -398,6 +480,7 @@ pub fn tick_outbox(host: &mut dyn SendFailedHost, tx: &mut rune::Tx) -> bool {
         tx.wake_at(at);
     }
     if !host.unsent().waiting_for_link() {
+        release_lease_if_idle(host);
         return changed;
     }
     let due = match host.unsent().retry {
@@ -416,31 +499,69 @@ pub fn tick_outbox(host: &mut dyn SendFailedHost, tx: &mut rune::Tx) -> bool {
     changed
 }
 
+fn release_lease_if_idle(host: &dyn SendFailedHost) {
+    let unsent = host.unsent_untracked();
+    let Some(server) = unsent.store.server() else { return };
+    let active = unsent.sent.iter().any(|s| {
+        s.journaled && matches!(s.phase, Phase::Waiting { .. } | Phase::Sending { .. } | Phase::Unconfirmed { .. })
+    });
+    if !active {
+        opencode_storage::release_outbox_lease(server);
+    }
+}
+
 /// Sends each session's oldest eligible prompt. Its Sending row commits before its write
 /// leaves; an in-flight or unconfirmed prompt blocks only its own session, even when a
 /// queue-first prompt was inserted ahead of it. Queue rewrites retain the same session fence.
 pub fn pump_outbox(host: &mut dyn SendFailedHost) -> bool {
+    crate::queue::restore::retire_restores(host);
     if host.is_reconnect_down() || matches!(host.unsent().store, Store::Reading { .. }) || !host.live_allow_send() {
+        if let Some(server) = host.unsent_untracked().store.server() {
+            opencode_storage::release_outbox_lease(server);
+        }
         return false;
     }
-    let Some(writer) = host.live_writer() else { return false };
+    let Some(writer) = host.live_writer() else {
+        if let Some(server) = host.unsent_untracked().store.server() {
+            opencode_storage::release_outbox_lease(server);
+        }
+        return false;
+    };
     super::check_sends_if_idle(host);
-    let sent = &host.unsent().sent;
+    let log = host.unsent();
+    let sent = &log.sent;
     let mut blocked: std::collections::HashSet<&str> = sent.iter()
         .filter(|s| s.journaled && matches!(s.phase, Phase::Sending { .. } | Phase::Unconfirmed { .. }))
-        .map(|s| s.session.as_str()).collect();
+        .map(|s| s.session.as_str()).chain(log.restores.iter().map(|r| r.session.as_str())).collect();
     let ready: Vec<_> = sent.iter().filter(|s| {
         s.journaled && matches!(s.phase, Phase::Waiting { .. })
             && !host.is_queue_busy(&s.session) && blocked.insert(&s.session)
     }).filter_map(|s| s.prompt.clone().map(|prompt| (s.id.clone(), s.session.clone(), prompt, s.operation.clone()))).collect();
-    let changed = !ready.is_empty();
+    if ready.is_empty() {
+        release_lease_if_idle(host);
+        return false;
+    }
+    // Serialize per-server outbox claim passes across duplicate browser tabs (`navigator.locks`
+    // with atomic IDB fencing-token fallback); the lock releases once the claim transactions commit.
+    let leased_server = if !host.unsent().store.is_memory() {
+        host.unsent().store.server().map(str::to_owned)
+    } else {
+        None
+    };
+    if let Some(ref server) = leased_server {
+        let wake = host.waker().map(|w| Box::new(move || w()) as Box<dyn FnOnce() + Send>);
+        if opencode_storage::acquire_outbox_lease(server, wake) != opencode_storage::OutboxLease::Held {
+            return false;
+        }
+    }
+    let changed = true;
     for (id, session, prompt, operation) in ready {
         let by = host.peer_token();
         let now = host.clock();
         super::step_send(host, &id, Event::Send { by, now });
         let Some(Phase::Sending { handoff, .. }) = host.unsent().get(&id).map(|s| s.phase.clone()) else { continue };
         let write = operation.write(session, prompt);
-        if host.unsent().store == Store::Memory {
+        if host.unsent().store.is_memory() {
             if writer.send(write).is_err() {
                 super::step_send(host, &id, Event::NotSent { why: "waiting for connection", handoff });
             }
@@ -456,6 +577,9 @@ pub fn pump_outbox(host: &mut dyn SendFailedHost) -> bool {
                 super::step_send(host, &id, Event::NotSent { why: "waiting for connection", handoff });
             }
         }
+    }
+    if let Some(ref server) = leased_server {
+        opencode_storage::release_outbox_lease(server);
     }
     changed
 }
@@ -476,6 +600,9 @@ pub fn restore_draft(host: &mut dyn SendFailedHost, sent: Sent) {
         if let Some(prompt) = sent.prompt {
             for quote in prompt.comments {
                 host.push_composer_quote(quote);
+            }
+            if !prompt.secrets.is_empty() {
+                host.restore_composer_secrets(prompt.secrets);
             }
         }
     }
@@ -542,38 +669,74 @@ pub(super) fn run_outbox_action(host: &mut dyn SendFailedHost, id: &str, action:
     remove_from_outbox(host, id, action);
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OutboxAction {
+    Retry,
+    Edit,
+    Delete,
+}
+
+impl OutboxAction {
+    fn parse(action: &str) -> Option<Self> {
+        match action {
+            "outbox-retry" => Some(Self::Retry),
+            "outbox-edit" => Some(Self::Edit),
+            "outbox-delete" => Some(Self::Delete),
+            _ => None,
+        }
+    }
+}
+
 /// The bubble's or its menu's Retry now, Edit in composer or Delete.
 pub fn outbox_action(host: &mut dyn SendFailedHost, id: &str, action: &str) {
+    let Some(kind) = OutboxAction::parse(action) else {
+        return;
+    };
     let Some(s) = host.unsent().get(id).filter(|s| s.journaled).cloned() else {
         return;
     };
-    if action == "outbox-retry" {
-        if s.state() == State::Failed {
-            super::step_send(host, id, Event::Retry);
-            if matches!(s.phase, Phase::Failed { restored: true, .. }) && matches_restored(host, &s) {
-                host.composer_mut().clear();
-                host.clear_composer_attachments_and_quotes();
+    match kind {
+        OutboxAction::Retry => {
+            if s.state() == State::Failed {
+                super::step_send(host, id, Event::Retry);
+                if matches!(s.phase, Phase::Failed { restored: true, .. }) && matches_restored(host, &s) {
+                    host.composer_mut().clear();
+                    host.clear_composer_attachments_and_quotes();
+                }
             }
+            if let Retry::Backoff { attempts, .. } = host.unsent().retry {
+                host.unsent_mut().retry = Retry::Backoff { attempts, until: 0.0 };
+            }
+            pump_outbox(host);
         }
-        if let Retry::Backoff { attempts, .. } = host.unsent().retry {
-            host.unsent_mut().retry = Retry::Backoff { attempts, until: 0.0 };
+        OutboxAction::Edit | OutboxAction::Delete => {
+            let act = if kind == OutboxAction::Edit { AfterCheck::Edit } else { AfterCheck::Delete };
+            if act == AfterCheck::Edit && matches!(s.phase, Phase::Waiting { .. } | Phase::Failed { .. }) && !host.is_session_here(&s.session) {
+                return;
+            }
+            super::step_send(host, id, Event::Act(act));
+            release_lease_if_idle(host);
         }
-        pump_outbox(host);
-        return;
     }
-    let act = if action == "outbox-edit" { AfterCheck::Edit } else { AfterCheck::Delete };
-    if act == AfterCheck::Edit && matches!(s.phase, Phase::Waiting { .. } | Phase::Failed { .. }) && !host.is_session_here(&s.session) {
-        return;
-    }
-    super::step_send(host, id, Event::Act(act));
 }
 
 /// Takes prompt `id` out of the outbox and the timeline; an Edit puts its words in the
 /// composer, after anything already there.
 fn remove_from_outbox(host: &mut dyn SendFailedHost, id: &str, action: AfterCheck) {
+    let Some(s) = take_from_outbox(host, id) else { return };
+    if let Some(i) = host.inboxes_mut().get_mut(&s.session) {
+        i.remove(id);
+    }
+    if action == AfterCheck::Edit {
+        edit_in_composer(host, s);
+    }
+}
+
+/// The queue owns inbox removal for a server cancellation. Only retire the send and its echo.
+pub(super) fn take_from_outbox(host: &mut dyn SendFailedHost, id: &str) -> Option<Sent> {
     let (s, delete_op) = {
         let unsent = host.unsent_mut();
-        let Some(at) = unsent.sent.iter().position(|s| s.id == id) else { return };
+        let at = unsent.sent.iter().position(|s| s.id == id)?;
         let mut s = unsent.sent.remove(at);
         let op = unsent.forget_op(&mut s);
         (s, op)
@@ -584,13 +747,11 @@ fn remove_from_outbox(host: &mut dyn SendFailedHost, id: &str, action: AfterChec
     if let Some(t) = host.transcripts_mut().get_mut(&s.session) {
         t.messages.retain(|m| m.id() != id);
     }
-    if let Some(i) = host.inboxes_mut().get_mut(&s.session) {
-        i.remove(id);
-    }
     host.retain_echoes_without(id);
-    if action != AfterCheck::Edit {
-        return;
-    }
+    Some(s)
+}
+
+fn edit_in_composer(host: &mut dyn SendFailedHost, s: Sent) {
     let mut draft = Entry::of(host.composer());
     if draft.text != s.draft.text {
         if !draft.text.is_empty() {
@@ -623,7 +784,7 @@ fn remove_from_outbox(host: &mut dyn SendFailedHost, id: &str, action: AfterChec
 /// The write of hand-off `handoff`, waiting for its row: on the lane already, making its request
 /// while the row commits (natively), or to go once it has (a page, whose one thread can't wait).
 /// None when the lane is gone.
-fn hand_over(writer: &std::sync::mpsc::Sender<Write>, write: Write, handoff: u32) -> Option<Forward> {
+fn hand_over(writer: &rune::task::Queue<Write>, write: Write, handoff: u32) -> Option<Forward> {
     #[cfg(not(target_arch = "wasm32"))]
     {
         let (gate, held) = std::sync::mpsc::sync_channel(1);

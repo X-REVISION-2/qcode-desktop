@@ -8,8 +8,8 @@ fn control(
     action: impl Fn(&mut App, &mut Tx) + 'static,
 ) -> El {
     button(label.into(), variant)
-        .on_press_tx(action)
-        .build(kit(p))
+        .on_press(action)
+        .build(&kit(p))
         .key(key)
 }
 
@@ -142,7 +142,7 @@ fn list_view(p: &Pal, skills: &[Skill], open: &Open) -> El {
                 .focusable(true)
                 .label(skill.name.clone())
                 .hover(p.hover)
-                .on_press_tx(move |s: &mut App, tx| {
+                .on_press(move |s: &mut App, tx: &mut rune::Tx| {
                     dispatch(s, Event::Select(selected.clone()), tx)
                 })
                 .child(

@@ -140,7 +140,7 @@ impl Particles {
         let mode = crate::modes::current(&f.rt.state).mode;
         if mode != crate::modes::Mode::Standard || crate::modes::returning(&f.rt.state) {
             for i in f.rt.instances.iter().filter(|i| i.params[1] == KIND_EFFECT) {
-                let mark = crate::egg::gpu::mark(i);
+                let Some(mark) = i.effect_mark() else { continue };
                 if is_mark(mark) {
                     shown[(mark - PANE) as usize] = true;
                 }

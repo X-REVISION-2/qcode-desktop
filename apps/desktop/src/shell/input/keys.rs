@@ -5,7 +5,7 @@ use crate::{App, Route, knobs};
 
 pub(crate) fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if crate::model_playground::shows_models(s) {
-        return false;
+        return crate::model_playground::models_key(s, ev, tx);
     }
     #[cfg(not(target_arch = "wasm32"))]
     if crate::surfaces::chat::active(s) {
@@ -63,12 +63,20 @@ pub(crate) fn timeline_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if tx.focused() != Some("timeline") || !is_caret_key(ev) {
         return false;
     }
-    if crate::key_sequence::window_key(s, ev, tx) {
-        return true;
-    }
-    crate::tab_hints::key_down(s, ev, tx);
-    crate::plugin_host::doze_owed(s);
-    overlays_and_shortcuts(s, ev, tx, false) || global(s, ev, tx)
+    let perf_spans = crate::shell::perf::active_span_handle(s);
+    crate::shell::perf::spans::record_opt(
+        perf_spans.as_ref(),
+        crate::shell::perf::spans::INPUT_ON_KEY,
+        Some("input.timeline_key"),
+        || {
+            if crate::key_sequence::window_key(s, ev, tx) {
+                return true;
+            }
+            crate::tab_hints::key_down(s, ev, tx);
+            crate::plugin_host::doze_owed(s);
+            overlays_and_shortcuts(s, ev, tx, false) || global(s, ev, tx)
+        },
+    )
 }
 
 fn is_caret_key(ev: &KeyEvent) -> bool {
@@ -104,7 +112,15 @@ fn overlays_and_shortcuts(s: &mut App, ev: &KeyEvent, tx: &mut Tx, include_panel
         || s.draft_location_key(ev, tx)
         || crate::shortcuts::run_window_accelerators(s, ev, tx)
         || s.shortcut_without_dictation(ev, tx)
-        || s.picker_key(ev, tx)
+        || ((s.pickers().open().is_some() || (!s.settings_open() && s.has_composer())) && s.picker_key(ev, tx))
+}
+
+/// Dispatches a shortcut invoked after the terminal leader key: overlays, panel/window shortcuts,
+/// global shortcuts, and undo — never falling back to `type_to_compose` or `escape`.
+pub(crate) fn on_key_from_leader(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    crate::plugin_host::doze_owed(s);
+    crate::status_toast::hotkey(s, ev, tx);
+    overlays_and_shortcuts(s, ev, tx, true) || global(s, ev, tx) || crate::undo::key(s, ev, tx)
 }
 
 /// The window's commands that a focused field doesn't keep for itself, as Desktop matches its

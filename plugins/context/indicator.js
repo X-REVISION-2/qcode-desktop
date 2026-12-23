@@ -1,6 +1,6 @@
-// `SessionContextUsage` (indicator.tsx): the session header's button (its context ring, its token
-// count and, when anything costs, its spend), which opens the Context tab; in a narrow header
-// only the ring, which opens the usage menu; and the ring that leads the tab's title.
+// `SessionContextUsage` (indicator.tsx): the narrow header's usage popover menu and the ring
+// that leads the Context tab's title. The session header button itself is rendered natively by
+// the desktop shell and wakes this plugin on click.
 
 const ui = require("@opencode/ui");
 const estimate = require("./estimate");
@@ -39,18 +39,15 @@ indicator.usage = function (env, s) {
     return { total, percent, cost: s.cost, showCost };
 };
 
-// The ring at `percent`: Desktop's ProgressCircle, the header's look or the tab's.
-function ring(percent, indicatorLook) {
-    if (indicatorLook) {
-        return ui.progressCircle({
-            appearance: "indicator",
-            size: 16,
-            strokeWidth: 2,
-            percentage: percent,
-            overlay: "surface-press",
-        });
-    }
-    return ui.progressCircle({ appearance: "compact", size: 16, percentage: percent });
+// The Context tab label's ring at `percent`: Desktop's ProgressCircle in its indicator look.
+function ring(percent) {
+    return ui.progressCircle({
+        appearance: "indicator",
+        size: 16,
+        strokeWidth: 2,
+        percentage: percent,
+        overlay: "surface-press",
+    });
 }
 
 function themeKey(env) {
@@ -262,7 +259,7 @@ indicator.label = function (env, view, props) {
     const percent = session ? (indicator.usage(env, session).percent ?? 0) : 0;
     return view.Memo("tab-label", `${percent}:${themeKey(env)}`, () => {
         return ui.row({ shrink: true, minW: 0, gap: 8, align: "center" }, [
-            ring(percent, true),
+            ring(percent),
             ui.text(env.I18n.T("tab.title"), {
                 size: 13,
                 weight: "regular",

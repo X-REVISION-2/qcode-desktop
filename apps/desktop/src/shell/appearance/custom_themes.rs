@@ -128,10 +128,10 @@ pub(crate) fn view(s: &App, p: &Pal) -> El {
     let mut content = col().key("custom-theme-editor").w_full().gap(10.0).pt(16.0)
         .child(text("Custom themes").font(TextStyle::new(14.0, 600.0)).color(p.text))
         .child(text("Create a theme with separate light and dark colors. Save to apply it and add it to the theme picker.").font(TextStyle::new(12.0, 400.0)).color(p.muted).wrap());
-    let mut choices = col().w_full().gap(2.0).items_start().child(button(p, "custom-theme-new".into(), "New theme").on_press_tx(|s: &mut App, tx| { edit(s, None); tx.instant(); }));
+    let mut choices = col().w_full().gap(2.0).items_start().child(button(p, "custom-theme-new".into(), "New theme").on_press(|s: &mut App, tx: &mut Tx| { edit(s, None); tx.instant(); }));
     for theme in &state.themes {
         let id = theme.id.clone();
-        choices = choices.child(button(p, format!("custom-theme-select-{id}"), &theme.name).on_press_tx(move |s: &mut App, tx| { edit(s, Some(&id)); tx.instant(); }));
+        choices = choices.child(button(p, format!("custom-theme-select-{id}"), &theme.name).on_press(move |s: &mut App, tx: &mut Tx| { edit(s, Some(&id)); tx.instant(); }));
     }
     content = content.child(choices);
     let name = text_input(&state.name, TextStyle::new(13.0, 440.0)).key("custom-theme-name").label("Theme name").placeholder("Theme name", p.muted)
@@ -141,7 +141,7 @@ pub(crate) fn view(s: &App, p: &Pal) -> El {
     let mut modes = row().gap(6.0);
     for (dark, label) in [(false, "Light"), (true, "Dark")] {
         let b = button(p, format!("custom-theme-mode-{label}"), label);
-        modes = modes.child(if state.dark == dark { b.fill(p.pressed) } else { b }.on_press_tx(move |s: &mut App, tx| { s.kernel.slots.get_mut(&EDITOR).dark = dark; tx.instant(); }));
+        modes = modes.child(if state.dark == dark { b.fill(p.pressed) } else { b }.on_press(move |s: &mut App, tx: &mut Tx| { s.kernel.slots.get_mut(&EDITOR).dark = dark; tx.instant(); }));
     }
     content = content.child(modes);
     for (i, (label, _)) in FIELDS.iter().enumerate() {
@@ -152,5 +152,5 @@ pub(crate) fn view(s: &App, p: &Pal) -> El {
             .child(field(format!("custom-theme-color-{mode}-{i}"), label, &state.colors[mode][i], mode, i)));
     }
     content.children(state.error.map(|error| text(error).font(TextStyle::new(12.0, 400.0)).color(p.danger).wrap().role("alert")))
-        .child(button(p, "custom-theme-save".into(), "Save and apply").fill(p.layer2).on_press_tx(save))
+        .child(button(p, "custom-theme-save".into(), "Save and apply").fill(p.layer2).on_press(save))
 }

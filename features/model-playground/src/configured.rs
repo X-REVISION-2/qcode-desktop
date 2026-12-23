@@ -74,8 +74,8 @@ pub(crate) fn picker<H: ModelPlaygroundHost + 'static>(
         },
         ButtonVariant::Ghost,
     )
-    .on_press_tx(|s: &mut H, tx: &mut Tx| s.refresh_configured_models(tx))
-    .build(kit(p))
+    .on_press(|s: &mut H, tx: &mut Tx| s.refresh_configured_models(tx))
+    .build(&kit(p))
     .self_start()
     .key("playground-refresh-models");
     let models = match &configured.catalog {
@@ -154,7 +154,7 @@ pub(crate) fn picker<H: ModelPlaygroundHost + 'static>(
             tx.instant();
         }
     })
-    .build(kit(p), overlays);
+    .build(&kit(p), overlays);
     let options: Vec<_> = models
         .iter()
         .filter(|model| {
@@ -199,7 +199,7 @@ pub(crate) fn picker<H: ModelPlaygroundHost + 'static>(
         state.model_changed();
         tx.instant();
     })
-    .build(kit(p), overlays);
+    .build(&kit(p), overlays);
     col()
         .w_full()
         .gap(12.0)

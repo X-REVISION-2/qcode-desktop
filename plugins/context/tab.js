@@ -1,589 +1,509 @@
-// The Context tab (tab.tsx): the session's figures in a two-column grid (one column under 32rem)
-// and its raw messages, each opening to its JSON, with Export session. The messages are those
-// Desktop's timeline would hold (the host's `windowStart` on), read off the server again whenever
-// the session changes.
+// Unified Context tab in OpenCode v2 / Anomaly design language:
+//   1. Header + full-window ShareBar with 85% auto-compact needle tick
+//   2. Compact proportional Map inside a recessed 3px-padded `surface-1` tray (`tab_charts.js`)
+//   3. Compact temporal strip (`Added` | `Total` | `Cache`) (`tab_charts.js`)
+//   4. Full granular Ledger (`Session` vs `Setup & rules`) (`tab_ledger.js`)
 
 const ui = require("@opencode/ui");
-const json = require("./json");
+const palette = require("./palette");
+const sprites = require("./sprites");
+const analyze = require("./analyze");
+const shared = require("./tab_shared");
+const charts = require("./tab_charts");
+const ledger = require("./tab_ledger");
 const estimate = require("./estimate");
 
-const tab = {};
+const {
+    LINE,
+    LINE_MED,
+    SUB,
+    MICRO,
+    SESSION_SET,
+    SETUP_SET,
+    CAT_ICON,
+    HOVER_IDLE,
+    compact,
+    rText,
+    fmtNum,
+    inlineDot,
+    bump,
+    hoverId,
+    stepHover,
+    runHoverEffects,
+    clearHover,
+    computeSmallSet,
+    focusMatches,
+} = shared;
 
-function messagesPath(session) {
-    return `/api/session/${session}/message?limit=200&order=asc`;
+let _exporter = null;
+function getExporter() {
+    return _exporter || (_exporter = require("./export.js"));
 }
 
-// The session's newest 80 messages, newest first: Desktop's first read (40, then up to three
-// pages of 20 for a cut turn) and a little room, without the whole of a long session's newest
-// 200 (2.6 MB on a long real one).
-function latestPath(session) {
-    return `/api/session/${session}/message?limit=80&order=desc`;
-}
-
-// Props every use shares, frozen: the host decodes a frozen object once and copies the node.
-// What Desktop's formatter writes for a figure it doesn't have (`format.ts`).
-const DASH = "\u2014";
-const STAT = Object.freeze({ gap: 4, w: 0, grow: 1, minW: 0 });
-// `packages/gui-plugins/src/context/tab.tsx:34-35` (`4d4a95a3239c`), `utilities.css:21-37`,
-// `theme.css:8,12-13,16,19`: `.text-12-regular` & `.text-12-medium` are both `13px`, `line-height: 150%` (`19.5px`).
-const STAT_NAME = Object.freeze({ size: 13, weight: "regular", lineHeight: 19.5, color: "text-weak", wrap: true });
-const STAT_VALUE = Object.freeze({
-    size: 13,
-    weight: "medium",
-    lineHeight: 19.5,
-    color: "text-strong",
-    wrap: true,
-    selectable: true,
-});
-const STAT_LINE = Object.freeze({ w: "full", gap: 16 });
-const STATS = Object.freeze({ key: "context-stats", w: "full", gap: 16 });
-const CURRENCY = Object.freeze({ style: "currency" });
-const HEADING = Object.freeze({ size: 13, weight: "regular", lineHeight: 19.5, color: "text-weak" });
-const CONTENT = Object.freeze({ key: "session-usage-content", w: "full", pl: 24, pr: 32, pt: 16, pb: 40, gap: 40 });
-const TAB = Object.freeze({ key: "context-tab", w: "full", h: "full", pt: 8 });
-const TAB_MOBILE = Object.freeze({ key: "context-tab", w: "full", h: "full", pt: 0 });
-const SCROLL = Object.freeze({ key: "context-scroll", w: "full", grow: 1, minH: 0, scrollY: true });
-const EXPORT = Object.freeze({
-    key: "context-export",
-    role: "button",
-    h: 24,
-    px: 8,
-    gap: 6,
-    align: "center",
-    radius: 4,
-    hover: "surface-hover",
-    press: "surface-press",
-    hoverTransition: "instant",
-    hoverGroup: true,
-});
-const EXPORT_ICON = Object.freeze({ size: 16, color: "text-weak", hoverGroupColor: "text-chrome" });
-const EXPORT_TEXT = Object.freeze({
-    size: 13,
-    weight: "medium",
-    lineHeight: 20,
-    tracking: -0.04,
-    tabular: true,
-    color: "text-weak",
-    hoverGroupColor: "text-chrome",
-});
-const RAW_SECTION = Object.freeze({ key: "context-raw-section", w: "full", gap: 8 });
-const RAW_HEAD = Object.freeze({ w: "full", align: "center", justify: "between" });
-// A message's row: its kind and id at the start (the id cut to fit), its time and the chevron
-// at the end. One row of four: the id grows into the space between, 16 short of the time, as
-// the kind and id's group, a spacer and the time's group laid out 8 apart.
-const RAW_ROW = Object.freeze({
-    role: "button",
-    w: "full",
-    h: 32,
-    // `accordion-trigger` (`accordion.css:35-46`): 1 pt border + 12 pt inline padding = 13 pt inset.
-    px: 13,
-    gap: 8,
-    align: "center",
-    border: "border-base",
-    fill: "bg-base",
-    hover: "surface-hover",
-    hoverTransition: "instant",
-});
-// Subsequent rows omit the top border (`h = 31`) so adjacent 1 pt seams stay single without a negative virtualList gap.
-const RAW_ROW_NEXT = Object.freeze({
-    role: "button",
-    w: "full",
-    h: 31,
-    px: 13,
-    gap: 8,
-    align: "center",
-    border: "border-base",
-    borderSides: [0, 1, 1, 1],
-    fill: "bg-base",
-    hover: "surface-hover",
-    hoverTransition: "instant",
-});
-// By whether the row starts the list, then whether it ends it shut: its corners.
-const RAW_CORNERS = Object.freeze([
-    Object.freeze([Object.freeze([0, 0, 0, 0]), Object.freeze([0, 0, 8, 8])]),
-    Object.freeze([Object.freeze([8, 8, 0, 0]), Object.freeze([8, 8, 8, 8])]),
-]);
-const RAW_BODY = Object.freeze({
-    w: "full",
-    pad: 12,
-    corners: [0, 0, 0, 0],
-    border: "border-base",
-    mt: -1,
-    fill: "bg-base",
-});
-const RAW_BODY_LAST = Object.freeze({
-    w: "full",
-    pad: 12,
-    corners: [0, 0, 8, 8],
-    border: "border-base",
-    mt: -1,
-    fill: "bg-base",
-});
-const RAW_WRAP_FIRST = Object.freeze({ w: "full" });
-const RAW_WRAP = Object.freeze({ w: "full" });
-const RAW_KIND = Object.freeze({
-    size: 13,
-    weight: "regular",
-    lineHeight: 19.5,
-    color: "text-chrome",
-    noWrap: true,
-});
-const RAW_ID = Object.freeze({
-    size: 13,
-    weight: "regular",
-    lineHeight: 19.5,
-    color: "text-base",
-    truncate: true,
-    shrink: true,
-    minW: 0,
-    grow: 1,
-    ml: -8,
-});
-const RAW_TIME = Object.freeze({
-    size: 13,
-    weight: "regular",
-    lineHeight: 19.5,
-    color: "text-weak",
-    noWrap: true,
-    ml: 8,
-});
-const RAW_CHEVRON = Object.freeze({ size: 16, color: "text-weak", ml: 4 });
-const RAW_JSON = Object.freeze({
-    size: 12,
-    weight: "regular",
-    lineHeight: 18,
-    mono: true,
-    wrap: true,
-    selectable: true,
-    color: "text-chrome",
-});
-
-// `raws`: the messages Desktop holds, null until they're read; the counts wait for them, the step's
-// figures (the host's, off the same messages) don't.
-function stats(env, session, sid, raws, wide, apiCost) {
-    const I18n = env.I18n;
-    // The step whose tokens fill the context window, as the header reads it (`lastAssistantWithUsage`
-    // on the messages the app holds, after the last finished compaction and before a staged revert).
-    let tokens = null;
-    let provider = null;
-    let model = null;
-    if (session && session.usage) {
-        const u = session.usage;
-        tokens = {
-            input: u.input,
-            output: u.output,
-            reasoning: u.reasoning,
-            read: u.cacheRead,
-            write: u.cacheWrite,
-        };
-        provider = session.usageProviderId;
-        model = session.usageModelId;
+let _rawModal = null;
+function getRawModal() {
+    if (_rawModal === null) {
+        _rawModal = require("./raw_modal.js").create({
+            CAT_ICON,
+            SUB,
+            rText,
+            compact,
+            bump,
+            fmtNum,
+            HOVER_IDLE,
+            hoverId,
+            stepHover,
+            runHoverEffects,
+            clearHover,
+        });
     }
-    const catalog = provider && model ? env.Models.Get(provider, model) : null;
-    const total = tokens
-        ? tokens.input + tokens.output + tokens.reasoning + tokens.read + tokens.write
+    return _rawModal;
+}
+
+function openRawModal(env, sid, item) {
+    getRawModal().openRawModal(env, sid, item);
+}
+
+function newState() {
+    return {
+        selectedCat: null,
+        hover: HOVER_IDLE,
+        timeMode: "added", // "added" | "total" | "cache"
+        showAllCats: Object.create(null),
+        showAllRev: 0,
+        rawOpenSeq: 0,
+        rawOpening: 0,
+        rawModal: null,
+        export: { kind: "idle" },
+        db: Object.create(null),
+        cache: sprites.newCache(),
+        lastLoaded: Object.create(null),
+        lastSid: "",
+        _derived: null,
+        _mapCache: null,
+        _binsCache: null,
+    };
+}
+
+// Double-buffered image display using the `{ id, loaded }` record already probed by `sprites.*State`
+// (one `Images.State` bridge call per shared sprite per render instead of per tile).
+function readyImageInfo(env, slot, info) {
+    if (info && info.id && info.loaded) {
+        env.state.lastLoaded[slot] = info.id;
+        return info.id;
+    }
+    const prev = env.state.lastLoaded[slot];
+    if (prev) {
+        const pst = env.Images.State(prev);
+        if (pst && pst.status === "loaded") return prev;
+        delete env.state.lastLoaded[slot];
+    }
+    return null;
+}
+
+// Cached hover-independent snapshot derivations so hovering never re-filters/re-sums buckets.
+function getDerived(state, snap) {
+    if (state._derived && state._derived.snap === snap) return state._derived;
+    const smallSet = computeSmallSet(snap);
+    const denom = snap.measured > 0 ? snap.measured : Math.max(1, snap.estTotal);
+    const suppressed = snap.reconcile.kind === "mismatch";
+    const useDisp = snap.measured > 0 && !suppressed;
+    const railDenom = snap.limit && snap.limit > 0 ? Math.max(snap.limit, snap.measured) : Math.max(1, snap.measured);
+    const safeD = Math.max(1, railDenom);
+
+    const railSegs = [];
+    let shownSum = 0;
+    const sessionBuckets = [];
+    const setupBuckets = [];
+    let sessionSum = 0;
+    let setupSum = 0;
+    let hasMediaBucket = false;
+
+    for (let i = 0; i < snap.buckets.length; i++) {
+        const b = snap.buckets[i];
+        if (b.id === "media" && b.estTok > 0) hasMediaBucket = true;
+        if (b.displayTok > 0 && b.displayTok / safeD >= 0.0025) {
+            railSegs.push({ cat: b.id, value: b.displayTok });
+            shownSum += b.displayTok;
+        }
+        const tok = useDisp ? b.displayTok : b.estTok;
+        if (SESSION_SET.has(b.id)) {
+            sessionBuckets.push(b);
+            sessionSum += tok;
+        }
+        if (SETUP_SET.has(b.id)) {
+            setupBuckets.push(b);
+            setupSum += tok;
+        }
+    }
+    if (snap.unattributedTok > 0 && snap.unattributedTok / safeD >= 0.0025) {
+        railSegs.push({ cat: "unattributed", value: snap.unattributedTok });
+        shownSum += snap.unattributedTok;
+    }
+    const railRemFree = Math.max(0, safeD - shownSum);
+    const hasNotch = !!(snap.compactionTrigger && snap.compactionTrigger > 0 && snap.compactionTrigger < safeD);
+    const notchRatio = hasNotch ? snap.compactionTrigger / safeD : 0;
+    const hasOtherRow = snap.reconcile.kind === "under" && snap.unattributedTok >= Math.max(400, denom * 0.015);
+    const hasMediaRow = snap.media.count > 0 && !hasMediaBucket;
+    const hasUnattrTile = snap.unattributedTok > 0 && snap.unattributedTok / Math.max(1, snap.measured) >= 0.015;
+    const showCache = snap.measured > 0 && (snap.cacheStepCount > 1 || snap.cacheRead > 0);
+    const cacheLow = snap.cacheStepCount >= 3 && snap.sessCachePct < 50;
+
+    const d = {
+        snap,
+        smallSet,
+        denom,
+        suppressed,
+        useDisp,
+        railSegs,
+        railRemFree,
+        hasNotch,
+        notchRatio,
+        sessionBuckets,
+        setupBuckets,
+        sessionSum,
+        setupSum,
+        hasOtherRow,
+        hasMediaRow,
+        hasUnattrTile,
+        showCache,
+        cacheLow,
+    };
+    state._derived = d;
+    return d;
+}
+
+// ============================================================================
+// MAIN UNIFIED PANEL
+// ============================================================================
+function buildCacheHelp(env, snap) {
+    const writeNote = snap.sessCacheWrite > 0 ? ` \u00b7 ${analyze.fmtTok(snap.sessCacheWrite)} write` : "";
+    const scopeLbl = snap.compacted ? "since compaction" : "full session";
+    const stepLbl = `${snap.cacheStepCount} ${snap.cacheStepCount === 1 ? "request" : "requests"}`;
+    const missBit = snap.cacheMissCount > 0 ? ` \u00b7 ${snap.cacheMissCount} ${snap.cacheMissCount === 1 ? "miss" : "misses"} (<50%)` : "";
+    return `Share of input tokens served from cache (${scopeLbl} \u00b7 ${stepLbl})\n${fmtNum(env, snap.sessCacheRead)} read \u00b7 ${fmtNum(env, snap.sessCacheIn)} fresh${writeNote}\nLast request: ${snap.cachePct}%${missBit}`;
+}
+
+function buildCacheBtn(env, view, snap, cacheActive, cacheLow, compactRow) {
+    return ui.row(
+        {
+            key: "u-cache-btn",
+            role: "button",
+            h: compactRow ? 18 : 22,
+            px: compactRow ? 0 : 5,
+            radius: 4,
+            align: "center",
+            hover: "surface-hover",
+            hoverTransition: 0.18,
+            label: `Cache hit ${snap.sessCachePctText}`,
+            help: buildCacheHelp(env, snap),
+            onPress: view.Handler(() => {
+                env.state.timeMode = cacheActive ? "added" : "cache";
+                bump(env);
+            }),
+        },
+        [
+            ui.text(`Cache hit ${snap.sessCachePctText}`, {
+                ...(compactRow ? MICRO : LINE),
+                tabular: true,
+                color: cacheLow ? "status-warning" : cacheActive ? "text-chrome" : "text-faint",
+                opacity: cacheActive ? 1 : 0.78,
+                noWrap: true,
+            }),
+        ]
+    );
+}
+
+function panel(env, view, props) {
+    const sid = props.sessionId || "";
+    if (env.state.lastSid !== sid) {
+        env.state.lastSid = sid;
+        clearHover(env.state);
+        env.state.rawOpening = 0;
+        env.state.selectedCat = null;
+        env.state.lastLoaded = Object.create(null);
+    }
+
+    // Read host services outside `view.Memo` so `Dep::Session`, `Dep::Theme`, `Dep::Locale`,
+    // `Dep::Model`, and `Dep::Image` subscriptions remain live across memo hits.
+    const session = env.Sessions.Get(sid);
+    const apiCost = estimate.forSession(env, session);
+    const pal = palette.resolve(env.Theme);
+    const localeId = env.I18n.Locale().id;
+    const snap = analyze.load(env, env.state.db, sid, session);
+    const derived = getDerived(env.state, snap);
+
+    const width = props.width || 440;
+    const padX = width < 380 ? 14 : 20;
+    const innerW = Math.max(210, Math.floor(width - padX * 2));
+    const sel = env.state.selectedCat;
+    const hov = hoverId(env.state.hover);
+    const timeMode = env.state.timeMode;
+    const rawOpen = !!env.state.rawModal;
+    const rawOpening = !!env.state.rawOpening;
+    const exporting = env.state.export.kind === "exporting" && env.state.export.sessionId === sid;
+
+    // Resolve shared SVG sprites ONCE per render (2–3 bridge calls instead of 30+ per tile).
+    const showContent = snap.source !== "loading" && snap.source !== "error" && !(snap.reconcile.kind === "no_request" && snap.baseEstTok <= 0);
+    const showMap = showContent && !derived.suppressed && snap.measured > 0;
+    const showSteps = showContent && snap.steps.length > 0;
+    const needHatch = showContent && ((showMap && derived.hasUnattrTile) || derived.hasOtherRow);
+    const sheenImg = showMap ? readyImageInfo(env, "shared-sheen", sprites.sheenState(env.Images, env.state.cache, pal)) : null;
+    const hatchImg = needHatch ? readyImageInfo(env, "shared-hatch", sprites.hatchState(env.Images, env.state.cache, pal)) : null;
+    const dotImg = showSteps ? readyImageInfo(env, "shared-dot", sprites.dotMatrixState(env.Images, env.state.cache, pal)) : null;
+    const totalImg = showSteps && timeMode === "total"
+        ? readyImageInfo(env, "time-total", sprites.totalCurveState(env.Images, env.state.cache, pal, snap.steps, snap.limit, snap.compactionTrigger, snap.rev))
         : null;
-    const limit = catalog ? catalog.contextLimit : null;
-    const usage = total != null && limit != null && limit > 0 ? Math.round((total / limit) * 100) : null;
-    function num(v) {
-        return v != null ? I18n.Number(v) : DASH;
-    }
-    function count(kind) {
-        if (raws == null) {
-            return DASH;
-        }
-        let n = 0;
-        for (const m of raws) {
-            if (kind == null || m.kind === kind) {
-                n += 1;
+    const refreshErr = snap.source !== "error" ? analyze.refreshError(env.state.db, sid) : null;
+
+    // Outer memo short-circuits the entire panel in 1 hit when an update only touched `rawDialog`.
+    const outerVer = `${snap.rev}:${apiCost}:${refreshErr || ""}:${pal.key}:${localeId}:${padX}:${innerW}:${sel || ""}:${hov || ""}:${timeMode}:${env.state.showAllRev}:${rawOpen ? 1 : 0}:${rawOpening ? 1 : 0}:${exporting ? 1 : 0}:${sheenImg || 0}:${hatchImg || 0}:${dotImg || 0}:${totalImg || 0}`;
+    const contentNode = view.Memo("ctx-panel-content", outerVer, () => {
+        const { smallSet, showCache, cacheLow } = derived;
+        const focusKey = hov || sel;
+        const cacheActive = timeMode === "cache";
+        const inlineCache = showCache && innerW >= 380;
+        const stackCache = showCache && !inlineCache;
+        const narrowTok = innerW < 270;
+
+        // 1. HEADER (hover-independent top row & stacked cache row) + NEEDLE RAIL
+        const headTop = view.Memo(
+            "ctx-head-top",
+            `${snap.rev}:${sid ? 1 : 0}:${pal.key}:${localeId}:${narrowTok ? 1 : 0}:${inlineCache ? 1 : 0}:${cacheActive ? 1 : 0}:${rawOpen ? 1 : 0}:${rawOpening ? 1 : 0}:${exporting ? 1 : 0}`,
+            () => {
+                const pctNum = snap.usagePct != null ? snap.usagePct : 0;
+                const heroHelp = snap.limit
+                    ? `${fmtNum(env, snap.measured)} / ${fmtNum(env, snap.limit)} tokens`
+                    : `${fmtNum(env, snap.measured)} tokens`;
+                const warnTag = snap.overflow ? ui.text("Over limit", { ...MICRO, color: "status-danger-strong", noWrap: true }) : null;
+                const hGap = (w) => ui.box({ w, h: 1, shrink: false });
+                const tokLabel = snap.limit
+                    ? (narrowTok ? analyze.fmtTok(snap.measured) : `${analyze.fmtTok(snap.measured)} / ${analyze.fmtTok(snap.limit)}`)
+                    : "";
+                return ui.row({ w: "full", align: "center", justify: "between", gap: 8 }, [
+                    ui.row({ align: "center", gap: 0, help: heroHelp, shrink: true, minW: 0 }, compact([
+                        ui.progressCircle({ appearance: "indicator", size: 16, strokeWidth: 2, percentage: pctNum, overlay: "surface-press" }),
+                        hGap(7),
+                        ui.text(snap.usagePct != null ? `${snap.usagePct}%` : analyze.fmtTok(snap.measured), {
+                            size: 16,
+                            weight: "medium",
+                            lineHeight: 20,
+                            tracking: -0.04,
+                            tabular: true,
+                            color: "text-chrome",
+                            noWrap: true,
+                        }),
+                        tokLabel && hGap(7),
+                        tokLabel && inlineDot(),
+                        tokLabel && hGap(7),
+                        tokLabel && ui.text(tokLabel, { ...LINE, tabular: true, color: "text-muted", noWrap: true }),
+                        inlineCache && hGap(7),
+                        inlineCache && inlineDot(),
+                        inlineCache && hGap(2), // 2px box + 5px button left pad = 7px matching left of dot
+                        inlineCache && buildCacheBtn(env, view, snap, cacheActive, cacheLow, false),
+                        inlineCache && warnTag && hGap(4),
+                        inlineCache && warnTag,
+                    ])),
+                    ui.row({ gap: 2, align: "center", shrink: false }, [
+                        ui.row(
+                            {
+                                key: "ctx-raw-toggle",
+                                role: "button",
+                                h: 24,
+                                px: 7,
+                                center: true,
+                                radius: 4,
+                                fill: rawOpen ? "surface-2" : undefined,
+                                hover: "surface-hover",
+                                hoverTransition: 0.18,
+                                onPress: sid === "" ? undefined : view.Handler(() => openRawModal(env, sid)),
+                            },
+                            [ui.text("Raw", { size: 11, color: rawOpen ? "text-chrome" : "text-faint", opacity: rawOpening ? 0.45 : 1, noWrap: true })]
+                        ),
+                        ui.row(
+                            {
+                                key: "ctx-export",
+                                role: "button",
+                                h: 24,
+                                w: 24,
+                                center: true,
+                                radius: 4,
+                                hover: "surface-hover",
+                                hoverTransition: 0.18,
+                                label: "Export session JSON",
+                                help: "Export session JSON",
+                                onPress: exporting || sid === "" ? undefined : view.Handler(() => getExporter().startExport(env, sid, bump)),
+                            },
+                            [ui.icon("download", { size: 13, color: "icon-weak", opacity: exporting || sid === "" ? 0.45 : 1 })]
+                        ),
+                    ]),
+                ]);
             }
-        }
-        return I18n.Number(n);
-    }
-    function time(ms) {
-        return ms != null && ms > 0 ? I18n.Date(ms, "dateTime") : DASH;
-    }
-    const providerName = provider ? ((catalog ? catalog.providerName : null) || provider) : DASH;
-    const modelName = model ? ((catalog ? catalog.modelName : null) || model) : DASH;
-    const title = session ? session.title : sid === "" ? DASH : sid;
-    function stat(name, value) {
-        return ui.col(STAT, [ui.text(I18n.T(name), STAT_NAME), ui.text(value, STAT_VALUE)]);
-    }
-    // `tab.tsx`: omit Total Cost when no session is selected, or when spend is zero on OpenCode Go.
-    let costProvider =
-        session && session.modelId && session.modelId !== ""
-            ? session.providerId
-            : session ? session.usageProviderId : null;
-    let costValue = null;
-    if (sid !== "") {
-        const spent = session ? session.cost : 0;
-        if (spent === 0 && costProvider == null && raws) {
-            for (let i = raws.length - 1; i >= 0; i--) {
-                if (raws[i].kind === "assistant") {
-                    const modelJson = json.member(raws[i].text, "model");
-                    if (modelJson) {
-                        costProvider = json.string(json.member(modelJson, "providerID"));
-                    }
-                    break;
+        );
+
+        let railNode;
+        if (!derived.suppressed && snap.measured > 0) {
+            const segs = derived.railSegs;
+            let railHiMask = 0;
+            if (focusKey != null) {
+                for (let i = 0; i < segs.length; i++) {
+                    if (focusMatches(focusKey, segs[i].cat, smallSet)) railHiMask |= (1 << i);
                 }
             }
-        }
-        if (!(spent === 0 && costProvider === "opencode-go")) {
-            costValue = I18n.Number(spent, CURRENCY);
-        }
-    }
-    const cells = [
-        stat("stats.session", title),
-        stat("stats.messages", count(null)),
-        stat("stats.provider", providerName),
-        stat("stats.model", modelName),
-        stat("stats.limit", num(limit)),
-        stat("stats.totalTokens", num(total)),
-        stat("stats.usage", usage != null ? `${I18n.Number(usage)}%` : DASH),
-        stat("stats.inputTokens", num(tokens ? tokens.input : null)),
-        stat("stats.outputTokens", num(tokens ? tokens.output : null)),
-        stat("stats.reasoningTokens", num(tokens ? tokens.reasoning : null)),
-        ui.col(STAT, [
-            ui.text(I18n.T("stats.cacheTokens"), STAT_NAME),
-            ui.text(`${num(tokens ? tokens.read : null)} / ${num(tokens ? tokens.write : null)}`, STAT_VALUE),
-        ]),
-        stat("stats.userMessages", count("user")),
-        stat("stats.assistantMessages", count("assistant")),
-    ];
-    if (costValue != null) {
-        cells.push(stat("stats.totalCost", costValue));
-    }
-    if (apiCost != null) cells.push(stat("estimate.title", apiCost));
-    cells.push(stat("stats.sessionCreated", time(session ? session.created : null)));
-    cells.push(stat("stats.lastActivity", time(session ? session.usageCreated : null)));
-    const lines = [];
-    if (wide) {
-        for (let i = 0; i < cells.length; i += 2) {
-            lines.push(ui.row(STAT_LINE, [cells[i], cells[i + 1] ?? ui.col(STAT, [])]));
-        }
-    } else {
-        for (const cell of cells) {
-            lines.push(ui.row(STAT_LINE, [cell]));
-        }
-    }
-    return ui.col(STATS, lines);
-}
-
-// `sessionExportFilename`: the title (or slug, or id) lowercased, runs of anything but letters,
-// digits, `_` and `-` as one `-`, at most 250, trimmed of `-`, plus `.json`.
-function filename(info, id) {
-    let name = id;
-    for (const k of ["title", "slug"]) {
-        const v = info && typeof info === "object" ? info[k] : null;
-        if (typeof v === "string" && v !== "") {
-            name = v;
-            break;
-        }
-    }
-    let clean = name.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/--+/g, "-");
-    clean = clean.slice(0, 250).replace(/^-+/, "").replace(/-+$/, "");
-    return `${clean === "" ? id : clean}.json`;
-}
-
-function startExport(env, sid) {
-    env.state.export = { kind: "exporting", sessionId: sid };
-    env.refresh();
-    task.spawn(async () => {
-        const I18n = env.I18n;
-        function failed(err) {
-            env.state.export = { kind: "idle" };
-            env.refresh();
-            env.Toast.Error(
-                I18n.T("export.failed.title"),
-                err && err !== "" ? err : I18n.T("export.failed.description")
-            );
-        }
-        // Matches `packages/app/src/session/export.ts:11` (60 s export timeout).
-        const res = await env.Server.RequestAsync("GET", `/api/session/${sid}`, null, { timeout: 60 });
-        if (!res.ok || res.json == null || typeof res.json !== "object") {
-            return failed(res.error);
-        }
-        const info = json.member(res.text, "data") || res.text;
-        const messages = [];
-        let cursor = null;
-        do {
-            // A cursor carries its order; the server refuses both together.
-            const path = cursor
-                ? `/api/session/${sid}/message?limit=200&cursor=${env.Server.EncodeUri(cursor)}`
-                : messagesPath(sid);
-            const pageRes = await env.Server.RequestAsync("GET", path, null, { timeout: 60 });
-            if (!pageRes.ok || pageRes.json == null || typeof pageRes.json !== "object") {
-                return failed(pageRes.error);
-            }
-            for (const item of json.items(json.member(pageRes.text, "data") || "[]")) {
-                messages.push(item);
-            }
-            const next =
-                pageRes.json &&
-                typeof pageRes.json === "object" &&
-                pageRes.json.cursor &&
-                typeof pageRes.json.cursor === "object"
-                    ? pageRes.json.cursor.next
-                    : null;
-            cursor = typeof next === "string" ? next : null;
-        } while (cursor != null);
-        const raw = `{"info":${info === "" ? "{}" : info},"messages":[${messages.join(",")}]}`;
-        const name = filename(
-            res.json && typeof res.json === "object" ? (res.json.data || res.json) : null,
-            sid
-        );
-        const saved = await env.Workspace.SaveDownloadAsync(name, json.pretty(raw));
-        env.state.export = { kind: "idle" };
-        env.refresh();
-        if (saved.error) {
-            env.Toast.Error(I18n.T("export.failed.title"), saved.error);
+            const railMode = focusKey == null ? 0 : (hov ? 2 : 1);
+            railNode = view.Memo("ctx-rail", `${snap.rev}:${pal.key}:${railMode}:${railHiMask}`, () => {
+                const segNodes = [];
+                for (let i = 0; i < segs.length; i++) {
+                    const seg = segs[i];
+                    const hi = (railHiMask & (1 << i)) !== 0;
+                    const dim = railMode !== 0 && !hi;
+                    segNodes.push(
+                        ui.box({
+                            key: `rs-${seg.cat}`,
+                            grow: seg.value,
+                            h: 4,
+                            radius: 1,
+                            fill: seg.cat === "unattributed" ? "surface-3" : hi ? "surface-inverse" : palette.cat(pal, seg.cat).dotHex,
+                            opacity: dim ? (railMode === 2 ? 0.36 : 0.28) : hi ? 1 : 0.92,
+                        })
+                    );
+                }
+                if (derived.railRemFree > 0) segNodes.push(ui.spacer({ grow: derived.railRemFree }));
+                return ui.frame(
+                    {
+                        key: "u-rail",
+                        w: "full",
+                        h: 8,
+                        shrink: false,
+                        help: snap.compactionTrigger ? `Tick marks auto-compact trigger (${analyze.fmtTok(snap.compactionTrigger)})` : undefined,
+                    },
+                    compact([
+                        ui.box({ pin: { left: 0, right: 0, top: 2 }, h: 4, radius: 1.5, fill: "surface-2" }),
+                        ui.row({ pin: { left: 0, right: 0, top: 2 }, h: 4, gap: 1, align: "center" }, segNodes),
+                        derived.hasNotch && ui.row({ pin: { left: 0, right: 0, top: 0, bottom: 0 }, align: "center" }, [
+                            ui.spacer({ grow: derived.notchRatio }),
+                            ui.box({ key: "rs-notch", w: 1.5, h: 8, radius: 0.75, fill: "text-faint", opacity: 0.85, shrink: false }),
+                            ui.spacer({ grow: Math.max(0.001, 1 - derived.notchRatio) }),
+                        ]),
+                    ])
+                );
+            });
         } else {
-            env.Toast.Info(
-                I18n.T("export.success.title"),
-                I18n.T("export.success.description", { filename: name })
+            railNode = view.Memo("ctx-rail-empty", pal.key, () =>
+                ui.box({ w: "full", h: 4, radius: 1.5, fill: "surface-2", shrink: false })
             );
         }
-    });
-}
 
-function rawMessages(env, view, sid, raws, generation, exporting, look) {
-    const disabled = exporting || sid === "";
-    const words = env.I18n.T("export.session");
-    const exportBtn = ui.row(
-        EXPORT,
-        {
-            label: words,
-            opacity: disabled ? 0.5 : 1,
-            onPress: disabled
-                ? null
-                : () => {
-                      startExport(env, sid);
-                  },
-        },
-        [ui.icon("download", EXPORT_ICON), ui.text(words, EXPORT_TEXT)]
-    );
-    const head = ui.row(RAW_HEAD, [ui.text(env.I18n.T("rawMessages.title"), HEADING), exportBtn]);
-    const open = env.state.open;
-    // Each row's own version: whether it shows its JSON. The list's moves with the messages and
-    // the look, so opening one row rebuilds that row alone.
-    const opened = raws.map((m) => open[m.id] === true);
-    function row(i) {
-        const m = raws[i];
-        const id = m.id;
-        const kind = m.kind;
-        const isOpen = opened[i];
-        const first = i === 0;
-        const last = i === raws.length - 1;
-        const created = m.created;
-        const header = ui.row(
-            first ? RAW_ROW : RAW_ROW_NEXT,
-            {
-                key: `raw-${id}`,
-                label: `${kind} ${id}`,
-                corners: RAW_CORNERS[first ? 1 : 0][last && !isOpen ? 1 : 0],
-                onPress: () => {
-                    if (open[id]) {
-                        delete open[id];
-                    } else {
-                        open[id] = true;
-                    }
-                    env.state.toggles += 1;
-                    env.refresh();
-                },
-            },
-            [
-                ui.text(`${kind} `, RAW_KIND),
-                ui.text(`\u2022 ${id}`, RAW_ID),
-                ui.text(typeof created === "number" ? env.I18n.Date(created, "dateTime") : "-", RAW_TIME),
-                ui.icon("chevron-grabber-vertical", RAW_CHEVRON),
-            ]
+        const headCache = stackCache
+            ? view.Memo("ctx-head-cache", `${snap.rev}:${pal.key}:${localeId}:${cacheActive ? 1 : 0}`, () => {
+                const warnTag = snap.overflow ? ui.text("Over limit", { ...MICRO, color: "status-danger-strong", noWrap: true }) : null;
+                return ui.row({ w: "full", align: "center", justify: "between", gap: 6 }, compact([buildCacheBtn(env, view, snap, cacheActive, cacheLow, true), warnTag]));
+            })
+            : null;
+
+        const header = ui.col({ key: "u-head", w: "full", gap: stackCache ? 6 : 8 }, compact([headTop, railNode, headCache]));
+
+        // 2. LOADING / ERROR / EMPTY / CONTENT
+        const body = [];
+        const statusCard = (key, py, gap, children) => ui.col(
+            { key, w: "full", py, px: 16, center: true, gap, radius: 6, fill: "bg-base", border: "border-base", borderWidth: 0.5 },
+            children
         );
-        const body = isOpen
-            ? ui.col(last ? RAW_BODY_LAST : RAW_BODY, { key: `raw-body-${id}` }, [
-                  ui.text(json.pretty(m.text), RAW_JSON),
-              ])
-            : false;
-        // The list keys a row's root, so the row's own key sits a level down.
-        return ui.col(i > 0 ? RAW_WRAP : RAW_WRAP_FIRST, [header, body]);
-    }
-    return ui.col(RAW_SECTION, [
-        head,
-        // Only the rows the scroll shows are built, as they come into view.
-        ui.virtualList({
-            key: "context-raw",
-            scrollY: false,
-            w: "full",
-            count: raws.length,
-            estimatedRowHeight: 32,
-            version: `${generation}:${look}`,
-            rowVersions: opened,
-            renderRow: row,
-        }),
+        if (snap.source === "loading") {
+            body.push(statusCard("u-loading", 32, 6, [
+                ui.text("Reading active context\u2026", { ...SUB, color: "text-muted" }),
+            ]));
+        } else if (snap.source === "error") {
+            body.push(statusCard("u-error", 28, 8, compact([
+                ui.text("Could not load breakdown", { ...LINE_MED, color: "text-chrome" }),
+                snap.note && ui.text(snap.note, { ...MICRO, color: "text-faint", wrap: true, w: "full", minW: 0, shrink: true }),
+                ui.row(
+                    { role: "button", h: 24, px: 10, center: true, radius: 4, fill: "surface-2", hover: "surface-hover", label: "Retry", onPress: view.Handler(() => { analyze.retry(env.state.db, sid); bump(env); }) },
+                    [ui.text("Retry", { ...MICRO, color: "text-chrome" })]
+                ),
+            ])));
+        } else if (snap.reconcile.kind === "no_request" && snap.baseEstTok <= 0) {
+            body.push(statusCard(undefined, 32, 4, [
+                ui.text("No context yet", { ...LINE_MED, color: "text-chrome" }),
+                ui.text("Send a message to see what fills the window.", { ...SUB, color: "text-muted" }),
+            ]));
+        } else {
+            if (refreshErr) {
+                body.push(
+                    view.Memo("ctx-refresh-err", `${pal.key}:${refreshErr}`, () =>
+                        ui.row(
+                            { w: "full", minW: 0, px: 10, py: 6, gap: 8, align: "center", justify: "between", radius: 6, fill: "surface-1", border: "border-base", borderWidth: 0.5 },
+                            [
+                                ui.text(`Refresh failed: ${refreshErr}`, { ...MICRO, color: "status-warning", wrap: true, w: "full", minW: 0, shrink: true, grow: 1 }),
+                                ui.row(
+                                    { role: "button", h: 22, px: 8, center: true, radius: 4, fill: "surface-2", hover: "surface-hover", shrink: false, label: "Retry", onPress: view.Handler(() => { analyze.retry(env.state.db, sid); bump(env); }) },
+                                    [ui.text("Retry", { ...MICRO, color: "text-chrome", noWrap: true })]
+                                ),
+                            ]
+                        )
+                    )
+                );
+            }
+            if (showMap) {
+                body.push(charts.buildMap(env, view, pal, snap, innerW, smallSet, sel, hov, sheenImg, hatchImg));
+            } else if (derived.suppressed) {
+                body.push(
+                    view.Memo("ctx-mismatch", `${snap.rev}:${pal.key}`, () =>
+                        ui.col(
+                            { w: "full", minW: 0, px: 12, py: 8, radius: 6, fill: "surface-1", border: "border-base", borderWidth: 0.5 },
+                            [ui.text(`Estimates exceed model total by ${snap.reconcile.overPct}%. Showing unscaled counts.`, { ...MICRO, color: "status-warning", wrap: true, w: "full", minW: 0, shrink: true })]
+                        )
+                    )
+                );
+            }
+
+            if (snap.reconcile.kind === "drift") {
+                body.push(
+                    view.Memo("ctx-drift", `${snap.rev}:${pal.key}`, () =>
+                        ui.text(`Breakdown scaled down ${snap.reconcile.overPct}% to match provider prompt total (cross-model tokenizer drift).`, { ...MICRO, color: "text-faint", wrap: true, w: "full", minW: 0, shrink: true })
+                    )
+                );
+            }
+            if (showSteps) {
+                body.push(charts.buildTemporal(env, view, pal, snap, innerW, smallSet, focusKey, dotImg, totalImg));
+            }
+
+            const ledgerSection = (key, title, list, sum, includeFooter) => {
+                const secHdr = view.Memo(`ctx-lhdr-${key}`, `${snap.rev}:${pal.key}`, () =>
+                    ui.row({ w: "full", h: 20, align: "center", justify: "between" }, [
+                        ui.text(title, { ...SUB, color: "text-muted" }),
+                        ui.text(analyze.fmtTok(sum), { ...MICRO, tabular: true, color: "text-faint" }),
+                    ])
+                );
+                body.push(
+                    ui.col({ key, w: "full", gap: 4 }, [
+                        secHdr,
+                        ledger.buildLedgerCard(env, view, pal, snap, derived, list, innerW, includeFooter, sel, hov, hatchImg, openRawModal),
+                    ])
+                );
+            };
+            if (derived.sessionBuckets.length > 0) ledgerSection("sec-sess", "Session", derived.sessionBuckets, derived.sessionSum, derived.setupBuckets.length === 0);
+            if (derived.setupBuckets.length > 0) ledgerSection("sec-setup", "Setup & rules", derived.setupBuckets, derived.setupSum, true);
+        }
+
+        return ui.col(
+            { key: "session-usage-content", w: "full", px: padX, pt: 10, pb: 18, gap: 9 },
+            [header].concat(apiCost == null ? [] : [ui.text(`${env.I18n.T("estimate.title")}: ${apiCost}`, { ...MICRO, color: "text-faint" })], body)
+        );
+    });
+
+    return ui.col({ key: "context-tab", w: "full", h: "full", pt: props.placement === "mobile" ? 0 : 6 }, [
+        ui.col({ key: "context-scroll", w: "full", grow: 1, minH: 0, scrollY: true }, [contentNode]),
     ]);
 }
 
-// One page of a session's messages, newest first, and the cursor past it; split once per answer.
-// Null while it loads.
-function page(env, path, version) {
-    // The host splits the page off the UI thread (`items`).
-    const res = env.Server.Resource(path, version, true);
-    if (res.status !== "ready") {
-        return [null, null, res.generation];
-    }
-    const cached = env.state.pages[path];
-    if (cached && cached.generation === res.generation) {
-        return [cached.raws, cached.next, res.generation];
-    }
-    const items = res.items || [];
-    const raws = [];
-    for (const item of items) {
-        raws.push({ text: item.text, id: item.id, kind: item.kind, created: item.created });
-    }
-    const data = res.json && typeof res.json === "object" ? res.json : {};
-    const next =
-        data.cursor && typeof data.cursor === "object" && typeof data.cursor.next === "string"
-            ? data.cursor.next
-            : null;
-    env.state.pages[path] = { generation: res.generation, raws, next };
-    return [raws, next, res.generation];
-}
-
-// Desktop's rows for the inbox's undelivered prompts and synthetic inputs, after `shown`: each
-// `{ id, type, ...payload, time: { created } }` (`data.ts` `materializeInboxMessage`), unless the
-// transcript already holds it.
-function pending(inbox, shown) {
-    if (inbox.status !== "ready") {
-        return;
-    }
-    const have = {};
-    for (const m of shown) {
-        have[m.id] = true;
-    }
-    const listed = inbox.items || [];
-    for (const item of listed) {
-        const kind = item.kind;
-        const id = item.id;
-        if ((kind === "user" || kind === "synthetic") && !have[id]) {
-            const payload = json.member(item.text, "payload") || "{}";
-            const match = payload.match(/^\s*\{([\s\S]*)\}\s*$/);
-            const inner = match ? match[1] : "";
-            const members = /\S/.test(inner) ? `${inner},` : "";
-            const raw = `{"id":${json.member(item.text, "id") || '""'},"type":"${kind}",${members}"time":{"created":${item.created ?? 0}}}`;
-            shown.push({ text: raw, id, kind, created: item.created });
+module.exports = {
+    newState,
+    panel,
+    rawDialog: (env, view) => getRawModal().rawDialog(env, view),
+    closeRawModal: (env) => {
+        if (_rawModal !== null) {
+            _rawModal.closeRawModal(env);
         }
-    }
-}
-
-// Session `sid`'s messages as Desktop holds them (`data.session.message.list`), oldest first: from
-// the host's `windowStart` (the window's arithmetic is the host's, `context_window.rs`) to the
-// newest, read newest first in pages (80, then 100 at a time) until the start shows. Null until
-// they're known; what showed stays while a page loads.
-function prunePages(env, keep) {
-    for (const cachedPath of Object.keys(env.state.pages)) {
-        if (!keep[cachedPath]) {
-            delete env.state.pages[cachedPath];
-            env.Server.Invalidate(cachedPath);
-        }
-    }
-}
-
-function held(env, sid, session) {
-    // Switching sessions releases the previous session's cached pages and Server.Resource entries
-    // immediately so multi-megabyte raw message histories do not accumulate toward the VM heap cap.
-    const prev = env.state.session;
-    if (prev !== sid) {
-        if (prev != null && prev !== "") {
-            delete env.state.parsed[prev];
-            const prefix = `/api/session/${prev}/`;
-            for (const cachedPath of Object.keys(env.state.pages)) {
-                if (cachedPath.startsWith(prefix)) {
-                    delete env.state.pages[cachedPath];
-                }
-            }
-            env.Server.Invalidate(prefix);
-        }
-        env.state.session = sid;
-    }
-    const start = session ? session.windowStart : null;
-    if (start === "") {
-        return [null, "unknown"];
-    }
-    // The newest page is read again only as new messages come (`messagesVersion`); a window
-    // that grows as the reader scrolls back reads further pages, each once.
-    let path = latestPath(sid);
-    let version = session ? session.messagesVersion : 0;
-    // Desktop lists each undelivered prompt and synthetic input after the messages (`data.ts`
-    // `materializeInboxMessage`).
-    // Asked for with the newest page, so both reads go at once.
-    const inbox = env.Server.Resource(`/api/session/${sid}/inbox`, version, true);
-    page(env, path, version);
-    if (inbox.status === "loading") {
-        const cached = env.state.parsed[sid];
-        return [cached ? cached.raws : null, cached ? cached.key : "loading"];
-    }
-    let key = `${start}:${inbox.generation}`;
-    const newest = [];
-    const used = {};
-    while (true) {
-        used[path] = true;
-        const [raws, next, generation] = page(env, path, version);
-        if (raws == null) {
-            const cached = env.state.parsed[sid];
-            return [cached ? cached.raws : null, cached ? cached.key : key];
-        }
-        key += `:${generation}`;
-        const cached = env.state.parsed[sid];
-        if (cached && cached.key === key) {
-            prunePages(env, used);
-            return [cached.raws, key];
-        }
-        let found = false;
-        for (const m of raws) {
-            newest.push(m);
-            if (m.id === start) {
-                found = true;
-                break;
-            }
-        }
-        if (found || start == null || next == null) {
-            prunePages(env, used);
-            const shown = [];
-            for (let i = newest.length - 1; i >= 0; i--) {
-                shown.push(newest[i]);
-            }
-            pending(inbox, shown);
-            env.state.parsed[sid] = { key, raws: shown };
-            return [shown, key];
-        }
-        // Older pages hardly change; the newest page's read carries the session's version.
-        path = `/api/session/${sid}/message?limit=100&cursor=${env.Server.EncodeUri(next)}`;
-        version = 0;
-    }
-}
-
-tab.panel = function (env, view, props) {
-    const sid = props.sessionId;
-    const session = env.Sessions.Get(sid);
-    const apiCost = estimate.forSession(env, session);
-    const [raws, generation] = held(env, sid, session);
-    const wide = props.width >= 512;
-    const exp = env.state.export;
-    const exporting = exp.kind === "exporting" && exp.sessionId === sid;
-    const look = `${env.Theme.Current().id}:${env.Theme.IsDark()}:${env.I18n.Locale().id}`;
-    const version = `${session ? session.version : null}:${generation}:${apiCost}:${env.state.toggles}:${exporting}:${wide}:${Math.round(props.width)}:${props.placement}:${look}`;
-    return view.Memo(`panel-${sid}`, version, () => {
-        // The figures move only with the session and its messages: a rebuild for a raw message
-        // opening or an export reuses them.
-        const figures = `${session ? session.version : null}:${generation}:${apiCost}:${wide}:${look}`;
-        const content = ui.col(CONTENT, [
-            view.Memo(`stats-${sid}`, figures, () => stats(env, session, sid, raws, wide, apiCost)),
-            rawMessages(env, view, sid, raws || [], generation, exporting, look),
-        ]);
-        // The side region's tab sits 8 under the strip; a narrow window's view has no strip.
-        return ui.col(props.placement === "mobile" ? TAB_MOBILE : TAB, [
-            ui.col(SCROLL, [content]),
-        ]);
-    });
+    },
 };
-
-module.exports = tab;

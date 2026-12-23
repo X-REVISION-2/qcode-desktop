@@ -29,6 +29,13 @@ plist_value() {
 [ "$(plist_value CFBundleName)" = "$expected_name" ] || fail "wrong bundle name"
 [ "$(plist_value CFBundleShortVersionString)" = "$version" ] || fail "wrong version"
 plist_value NSMicrophoneUsageDescription > /dev/null || fail "no microphone usage description"
+[ -n "$(plist_value NSLocalNetworkUsageDescription 2>/dev/null)" ] || fail "no local network usage description"
+plist_value CFBundleURLTypes:0:CFBundleURLSchemes 2>/dev/null | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | grep -Fxq "$expected_scheme" || fail "URL schemes do not include $expected_scheme"
+# Stable's Liquid Glass icon (build-app.sh), unless the build was given another icon.
+if [ "$channel" = stable ] && [ -z "${OPENCODE_RUNE_ICON:-}" ]; then
+  [ -n "$(plist_value CFBundleIconName 2>/dev/null)" ] || fail "no icon name"
+  [ -s "$bundle/Contents/Resources/Assets.car" ] || fail "Assets.car is missing or empty"
+fi
 [ -x "$bundle/Contents/MacOS/opencode-desktop" ] || fail "packaged executable is missing"
 [ "$(lipo -archs "$bundle/Contents/MacOS/opencode-desktop")" = "$(uname -m)" ] || fail "packaged executable does not match the native verify runner"
 [ "$("$bundle/Contents/MacOS/opencode-desktop" --version)" = "opencode-rune $version ($channel)" ] || fail "opencode-desktop --version is not $version ($channel)"

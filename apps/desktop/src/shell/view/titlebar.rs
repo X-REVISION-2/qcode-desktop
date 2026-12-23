@@ -6,6 +6,8 @@
 
 use rune_kit::shell::{TabOrientation, TabOverflow, WindowTitlebar};
 
+pub(super) mod band;
+
 use super::*;
 use crate::layout_state::TabLayout;
 use opencode_i18n::t;
@@ -23,6 +25,56 @@ pub(crate) const NAV_NEW: &str = "shell-nav-new";
 pub(crate) const NAV_KNOWLEDGE: &str = "shell-nav-knowledge";
 pub(crate) const NAV_AUTOMATIONS: &str = "shell-nav-automations";
 
+/// Memoized narrow titlebar tabs trigger while the tabs drawer is closed, keyed on active tab
+/// identity/title/status/avatar, visible tab count, palette, readability, scale, touch, and locale.
+fn narrow_tabs_trigger(s: &App, p: &Pal) -> El {
+    use crate::narrow::NarrowHost as _;
+    use std::hash::{DefaultHasher, Hash, Hasher};
+
+    if s.narrow_state().tabs.is_open() {
+        return crate::narrow::tabs::trigger(s, p);
+    }
+    let _ = &*s.appearance_state.icons;
+    let current = s.current_tab();
+    let count = s.tab_count();
+    let mut h = DefaultHasher::new();
+    (
+        (p.theme, p.generation, p.dark, p.forced, p.readable, opencode_ui::readability::stamp()),
+        opencode_i18n::locale().id(),
+        opencode_ui::scroller::device_scale().to_bits(),
+        opencode_ui::style::touch_controls(),
+        (
+            rune::Tracked::id(&s.appearance_state.icons),
+            rune::Tracked::version(&s.appearance_state.icons),
+        ),
+        count,
+        current.as_deref(),
+    )
+        .hash(&mut h);
+    if let Some(t) = current.as_deref().and_then(|uid| s.tab(uid)) {
+        let face = super::tab_strip::face(s, t);
+        let status = if t.is_draft() { s.tab_status(&t.id) } else { s.tab_status_of(t) };
+        (
+            t.is_draft(),
+            face.title.as_str(),
+            status,
+            face.dir,
+            face.project.map(|pr| {
+                (
+                    pr.id.as_str(),
+                    pr.name.as_str(),
+                    pr.directory.as_str(),
+                    pr.icon.url.as_str(),
+                    pr.icon.override_url.as_str(),
+                    pr.icon.color.as_str(),
+                )
+            }),
+        )
+            .hash(&mut h);
+    }
+    rune::memo("narrow-tabs-trigger", h.finish(), || crate::narrow::tabs::trigger(s, p))
+}
+
 /// The row, where this layout and platform keep one.
 pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
     let chrome = chrome();
@@ -35,60 +87,63 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
         .key("titlebar")
         .height(chrome.row_h)
         .top_padding(chrome.row_pad)
-        .leading_padding(leading_pad(top || chrome.layout == TabLayout::Projects, chrome.caption_row, insets.leading, *s.zoom))
+        .leading_padding(leading_pad(top, chrome.caption_row, insets.leading, s.effective_zoom_for(cx.system_text_scale())))
         .fill(p.bg_deep)
         // Right to left the row runs from the caption buttons, which stay on the right
         // (`titlebar.tsx:192`), as the traffic lights stay on the left.
         .direction(ui_direction());
-    // qcode extends packages/app/src/shell/titlebar/titlebar.tsx with a desktop workspace switch.
+    // Desktop's app menu is Windows' and Linux's (`windows-menu.tsx`); a browser has none.
+    if !cfg!(any(target_os = "macos", target_arch = "wasm32")) {
+        bar = bar.leading(crate::app_menu::button(s, p).motion(GLIDE));
+    }
     #[cfg(not(target_arch = "wasm32"))]
     {
         bar = bar.leading(crate::surfaces::chat::switch(s, p));
         if crate::surfaces::chat::active(s) {
-            let open = crate::surfaces::chat::sidebar_open(s);
-            let toggle = sidebar::toggle_control(p, open, false, crate::surfaces::chat::toggle_sidebar);
-            return Some(bar.leading(toggle).build(crate::palette::kit(p)));
+            let toggle = row().key("chat-sidebar-toggle").role("button").label_static("Toggle chat sidebar").size(28.0, 28.0).center().radius(4.0).hover(p.hover).on_press(crate::surfaces::chat::toggle_sidebar).child(icon(&ic::MENU, 16.0).color(p.icon));
+            if let Some(items) = crate::plugin_host::pinned_titlebar_items(s, p) { bar = bar.trailing(items); }
+        return Some(bar.leading(toggle).build(&crate::palette::kit(p)));
         }
-    }
-    if s.focus_mode() {
-        return Some(bar.build(crate::palette::kit(p)));
-    }
-    // Desktop's app menu is Windows' and Linux's (`windows-menu.tsx`); a browser has none.
-    if !cfg!(any(target_os = "macos", target_arch = "wasm32")) {
-        bar = bar.leading(crate::app_menu::button(s, p).motion(GLIDE));
     }
     // A narrow window's row holds one trigger for the tabs' drawer, `px-2` (`titlebar.tsx:755`),
     // and the titlebar items' row 6 after it (`gap-1.5`).
     if chrome.narrow {
         let items = crate::plugin_host::titlebar_items(s, p);
-        let mut built = bar.trailing_padding(if items.is_some() { 8.0 } else { 8.0 + 6.0 }).tabs(crate::narrow::tabs::trigger(s, p));
+        let trigger = narrow_tabs_trigger(s, p);
+        let mut built = bar.trailing_padding(if items.is_some() { 8.0 } else { 8.0 + 6.0 }).tabs(trigger);
         if let Some(items) = items {
             built = built.trailing(items);
         }
         // Along the foot, its controls sit in the row's top 36, 8 clear of the window's edge.
         if chrome.bottom {
-            let row = built.key("titlebar-foot").height(chrome.row_h - 8.0).top_padding(0.0).build(crate::palette::kit(p));
+            let row = built.key("titlebar-foot").height(chrome.row_h - 8.0).top_padding(0.0).build(&crate::palette::kit(p));
             return Some(col().key("titlebar").w_full().h(chrome.row_h).child(row));
         }
-        return Some(built.build(crate::palette::kit(p)));
-    }
-    // qcode keeps the layout switch in the same titlebar position in both views.
-    if !cfg!(target_arch = "wasm32") && (top || chrome.layout == TabLayout::Projects) {
-        let target = if top { TabLayout::Projects } else { TabLayout::Horizontal };
-        bar = bar.leading(layout_button(p, target));
+        return Some(built.build(&crate::palette::kit(p)));
     }
     if !top {
-        if let Some(items) = crate::plugin_host::titlebar_items(s, p) {
-            bar = bar.trailing(items.mr(if chrome.pinned_top { 0.0 } else { 12.0 }));
-        }
-        return Some(crate::stories::editor::part(s, "shell.titlebar", bar.leading(toggle_button(s, p, *s.sidebar_open)).build(crate::palette::kit(p))));
+        // Stationary titlebar toggle swaps immediately (`packages/app/src/shell/titlebar/titlebar.tsx:810`).
+        let open = *s.sidebar_open;
+        let toggle = if open {
+            // When the sidebar is open, `toggle_button` draws no unread badge and never depends on
+            // the routed session; memoizing it pauses tracked reads so `toggle_button`'s
+            // `current_tab()` never poisons `"titlebar"` with `&*s.route` on Side Tabs / Inbox switches.
+            let toggle_ver = (
+                (p.theme, p.generation, p.dark, p.forced, p.readable, opencode_ui::readability::stamp()),
+                opencode_i18n::locale().id(),
+                crate::keymap::overrides::version(),
+            );
+            rune::memo("sidebar-toggle", toggle_ver, || toggle_button(s, p, true, false))
+        } else {
+            toggle_button(s, p, false, false)
+        };
+        return Some(bar.leading(toggle).build(&crate::palette::kit(p)));
     }
     // `-me-0.5`: the first tab's avatar 10 from Search, past the row's gap and the tab's own inset (#63108).
     // Consolidated navigation searches inline on Home (`titlebar.tsx`, #64668).
     let proto = s.settings.navigation_prototype();
-    let search = (!proto).then(|| search_button(s, p));
-    let nav = row().key("titlebar-nav").gap(2.0).mr(-2.0).center_y().child(home_button(s, p)).children(search).child(automations_button(s, p))
-        .children((!cfg!(target_arch = "wasm32")).then(|| knowledge_button(s, p)));
+    let search = (!proto).then(|| search_button(p));
+    let nav = row().key("titlebar-nav").gap(2.0).mr(-2.0).center_y().child(home_button(s, p)).children(search).child(automations_button(s, p)).children((!cfg!(target_arch = "wasm32")).then(|| knowledge_button(s, p)));
     let pinned_bar = super::sidebar::pinned_area::horizontal(s, p);
     // Under Settings › Group tabs each project's or server's tabs stand together, the tabs with
     // no project after them (`grouped.horizontal()`, `titlebar.tsx:922`), a 16 × 1 divider
@@ -117,21 +172,20 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
     // A divider takes its point and one more gap of the row.
     let fits = full_strip_w(visible_indices.len()) + sections.breaks.len() as f32 * 7.0;
     let viewport = cx.layout_with(STRIP, move |r| (r[2] < fits).then_some(r[2])).flatten();
-    let strip = crate::stories::editor::part(s, "shell.tab_strip", super::tab_strip::tab_strip_filtered(s, p, STRIP, TabOrientation::Horizontal, viewport, Some(new_button(p)), &visible_indices, sections));
-    let bar = bar.leading(crate::stories::editor::part(s, "shell.navigation", nav));
+    let strip = super::tab_strip::tab_strip_filtered(s, p, STRIP, TabOrientation::Horizontal, viewport, Some(new_button(p)), &visible_indices, sections);
+    let bar = bar.leading(nav);
     let mut bar = match pinned_bar {
         Some(pins) => bar.leading(pins),
         None => bar,
     };
     if let Some(items) = crate::plugin_host::titlebar_items(s, p) {
-        let margin = if chrome.pinned_top { 0.0 } else { 12.0 };
         let items = match ui_direction() {
-            rune::Direction::Rtl => items.ml(margin),
-            _ => items.mr(margin),
+            rune::Direction::Rtl => items.ml(12.0),
+            _ => items.mr(12.0),
         };
         bar = bar.trailing(items);
     }
-    Some(crate::stories::editor::part(s, "shell.titlebar", bar.tabs(strip).build(crate::palette::kit(p))))
+    Some(bar.tabs(strip).build(&crate::palette::kit(p)))
 }
 
 /// Points before the row's first control: `ps-3.5` on Windows, `ps-[sidebar-inset - 2]` beside
@@ -181,7 +235,7 @@ fn layout_button(p: &Pal, target: TabLayout) -> El {
     let glyph = if target == TabLayout::Projects { &ic::MENU } else { &TOP_TABS };
     nav_button(p, "project-layout-toggle", label, icon(glyph, 16.0).color(p.icon_muted), false)
         .help(label)
-        .on_press_tx(move |s: &mut App, tx: &mut Tx| s.set_tab_layout(target, tx))
+        .on_press(move |s: &mut App, tx: &mut Tx| s.set_tab_layout(target, tx))
 }
 
 fn home_button(s: &App, p: &Pal) -> El {
@@ -191,35 +245,31 @@ fn home_button(s: &App, p: &Pal) -> El {
     nav_button(p, "home", label, glyph, home)
         .help(label).help_keys(crate::keymap::Bind::Home.keycaps())
         .matched(NAV_HOME).matched_crop().motion(GLIDE)
-        .on_press_tx(|s: &mut App, tx: &mut Tx| {
+        .on_press(|s: &mut App, tx: &mut Tx| {
             s.toggle_home(tx);
         })
 }
 
 fn automations_button(s: &App, p: &Pal) -> El {
     let open = *s.route == Route::Automations && !s.settings_open();
-    let glyph = icon(&crate::automations::CLOCK, 16.0).color(if open { p.icon } else { p.icon_muted });
-    nav_button(p, "automations", t!("automations.title"), glyph, open)
+    nav_button(p, "automations", t!("automations.title"), icon(&crate::automations::CLOCK, 16.0).color(p.icon_muted), open)
         .help(t!("automations.title"))
         .matched(NAV_AUTOMATIONS).matched_crop().motion(GLIDE)
-        .on_press_tx(|s: &mut App, tx: &mut Tx| crate::automations::toggle(s, tx))
+        .on_press(|s: &mut App, tx: &mut Tx| crate::automations::toggle(s, tx))
 }
 
 fn knowledge_button(s: &App, p: &Pal) -> El {
-    let selected = crate::surfaces::knowledge::active(s);
-    let glyph = icon(&ic::BRANCH, 16.0).color(if selected { p.icon } else { p.icon_muted });
-    nav_button(p, "knowledge-tab", t!("knowledge.title"), glyph, selected)
-        .help(t!("knowledge.title"))
-        .matched(NAV_KNOWLEDGE).matched_crop().motion(GLIDE)
-        .on_press_tx(crate::surfaces::knowledge::open)
+    let active = crate::surfaces::knowledge::active(s);
+    nav_button(p, "knowledge", t!("knowledge.title"), icon(&ic::BRANCH,16.0).color(p.icon_muted), active)
+        .help(t!("knowledge.title")).matched(NAV_KNOWLEDGE).matched_crop().motion(GLIDE)
+        .on_press(crate::surfaces::knowledge::open)
 }
 
-fn search_button(s: &App, p: &Pal) -> El {
-    let glyph = crate::stories::editor::symbol(s, crate::stories::editor::SEARCH, &ic::MAGNIFYING_GLASS, 16.0, p.icon_muted);
-    nav_button(p, "search", t!("command.session.search"), glyph, false)
+fn search_button(p: &Pal) -> El {
+    nav_button(p, "search", t!("command.session.search"), icon(&ic::MAGNIFYING_GLASS, 16.0).color(p.icon_muted), false)
         .help(t!("command.session.search")).help_keys(crate::keymap::Bind::SessionSearch.keycaps())
         .matched(NAV_SEARCH).matched_crop().motion(GLIDE)
-        .on_press_tx(|s: &mut App, tx: &mut Tx| {
+        .on_press(|s: &mut App, tx: &mut Tx| {
             s.close_settings();
             s.open_session_search(tx)
         })
@@ -242,7 +292,8 @@ fn new_button(p: &Pal) -> El {
         .hover_motion(INSTANT, INSTANT)
         .help(t!("command.session.new")).help_keys(crate::keymap::Bind::TabNew.keycaps())
         .matched(NAV_NEW).matched_crop().motion(GLIDE)
-        .on_press_tx(|s: &mut App, tx: &mut Tx| s.new_session(tx))
+        .preserve_focus_on_press(true)
+        .on_press(|s: &mut App, tx: &mut Tx| s.new_session(tx))
         .on_secondary_press(|s: &mut App, press: rune::PointerPress, tx: &mut Tx| crate::recently_closed::open(s, press, tx))
         .child(icon(&ic::PLUS, 16.0).color(p.icon_muted))
 }

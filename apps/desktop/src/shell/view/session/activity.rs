@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use crate::pickers::PickerHost as _;
 use opencode_i18n::t;
-use opencode_kit::model::{Message, ModelRef, NoticeKind, Part, ToolStatus, tool_output, user_files};
+use opencode_kit::model::{Message, ModelRef, NoticeKind, Part, ToolStatus, user_files};
 use rune::{El, Icon, Tx, col, el, icon, row, text};
 use rune_theme_opencode::icons as ic;
 
@@ -42,7 +42,7 @@ pub(super) fn sidebar(s: &App, p: &Pal, id: &str) -> El {
     };
     if let Some(info) = s.session(id) {
         if info.parent.is_some() {
-            model(&info.model);
+            if let Some(value) = info.model.as_deref() { model(value); }
         } else {
             model(&s.selection().model);
         }
@@ -76,28 +76,26 @@ pub(super) fn sidebar(s: &App, p: &Pal, id: &str) -> El {
                 model(value);
             }
             for part in assistant.parts.iter().rev() {
-                let Part::Tool { name, status, input, files, metadata, .. } = part else { continue };
-                if *status == ToolStatus::Pending {
-                    continue;
-                }
-                sources.push(tool_source(name, input));
+                let Part::Tool(tool) = part else { continue };
+                let status = &tool.status;
+                let name = tool.name.as_str();
+                if *status == ToolStatus::Pending { continue; }
+                sources.push(tool_source(name, &tool.payload.input()));
                 if name == "execute" {
-                    for call in session_view::turns::codemode::collapse_execute_calls(metadata) {
-                        sources.push(tool_source(&call.tool, &call.input));
+                    if let Some(calls) = session_view::turns::codemode::flatten_execute_parts(&tool.id, status, &tool.payload, tool.files(), false, false) {
+                        for call in calls { sources.push(tool_source(&call.name, &call.payload.input())); }
                     }
                 }
                 if name == "websearch" && *status == ToolStatus::Completed {
-                    for url in session_view::sources_chip::web_search_urls(tool_output(status, metadata).unwrap_or_default()) {
-                        if url.starts_with("https://") || url.starts_with("http://") {
-                            sources.push(Source::new(SourceKind::Website, &url, &url));
+                    if let Some(output) = tool.payload.output(status) {
+                        for url in session_view::sources_chip::results(&output) {
+                            if url.starts_with("https://") || url.starts_with("http://") { sources.push(Source::new(SourceKind::Website, url, url)); }
                         }
                     }
                 }
-                for file in files {
-                    sources.push(Source::new(SourceKind::File, &file.name, ""));
-                }
+                for file in tool.files() { sources.push(Source::new(SourceKind::File, &file.name, "")); }
             }
-            for file in &assistant.changed {
+            for file in assistant.changed() {
                 sources.push(Source::new(SourceKind::File, file, ""));
             }
         }
@@ -109,7 +107,7 @@ pub(super) fn sidebar(s: &App, p: &Pal, id: &str) -> El {
     }).collect();
 
     for child in &children {
-        model(&child.model);
+        if let Some(value) = child.model.as_deref() { model(value); }
     }
     let model_rows = models.iter().map(|model| {
         let detail = if model.variant.is_empty() { model.provider.clone() } else { format!("{} · {}", model.provider, model.variant) };
@@ -120,25 +118,25 @@ pub(super) fn sidebar(s: &App, p: &Pal, id: &str) -> El {
         let (glyph, color, status) = if running {
             (&ic::CODE_SLASH, p.info, t!("session.child.status.running"))
         } else {
-            match child.outcome.as_deref() {
+            match child.outcome_str() {
                 Some("succeeded") => (&ic::CHECK, p.success, t!("session.child.status.succeeded")),
                 Some("failed") => (&ic::XMARK_SMALL, p.danger, t!("session.child.status.failed")),
                 Some("interrupted") => (&ic::XMARK_SMALL, p.muted, t!("session.child.status.interrupted")),
                 _ => (&ic::CODE_SLASH, p.muted, ""),
             }
         };
-        let label = if child.title.is_empty() { &child.agent } else { &child.title };
+        let label = if child.title.is_empty() { child.agent.as_str() } else { child.title.as_ref() };
         let detail = [child.agent.as_str(), status].into_iter().filter(|v| !v.is_empty()).collect::<Vec<_>>().join(" · ");
         let id = child.id.clone();
         let mark = if running {
-            rune_kit::Spinner::new().size(14.0).color(color).build(crate::palette::kit(p))
+            rune_kit::Spinner::new().size(14.0).color(color).build(&crate::palette::kit(p))
         } else {
             icon(glyph, 14.0).color(color)
         };
         row().key(format!("child-{id}")).w_full().gap(8.0).py(3.0).radius(4.0).hover(p.hover)
             .child(mark)
             .child(labels(p, label, &detail))
-            .on_press_tx(move |s: &mut App, tx: &mut Tx| s.open(&id, tx))
+            .on_press(move |s: &mut App, tx: &mut Tx| s.open(&id, tx))
     });
     let source_rows = sources.iter().map(|source| {
         let glyph = match source.kind {
@@ -151,7 +149,7 @@ pub(super) fn sidebar(s: &App, p: &Pal, id: &str) -> El {
         if matches!(source.kind, SourceKind::Website) && (source.detail.starts_with("https://") || source.detail.starts_with("http://")) {
             let href = source.detail.clone();
             let id = id.to_owned();
-            item.radius(4.0).hover(p.hover).on_press_tx(move |s: &mut App, tx: &mut Tx| s.open_link(&id, None, &href, tx))
+            item.radius(4.0).hover(p.hover).on_press(move |s: &mut App, tx: &mut Tx| s.open_link(&id, None, &href, tx))
         } else { item }
     });
 
@@ -172,8 +170,8 @@ pub(super) fn sidebar(s: &App, p: &Pal, id: &str) -> El {
 fn progress(s: &App, p: &Pal, id: &str) -> El {
     let running = s.session_busy(id);
     let info = s.session(id);
-    let started = info.and_then(|session| session.busy);
-    let ended = if running { Some(s.now_second_ms()) } else { info.and_then(|session| session.idle) };
+    let started = info.and_then(|session| session.busy.get());
+    let ended = if running { Some(s.now_second_ms()) } else { info.and_then(|session| session.idle.get()) };
     let elapsed = started.zip(ended).map(|(start, end)| (end - start).max(0) / 1000);
     let elapsed = elapsed.map_or_else(|| "—".to_owned(), |seconds| format!("{}m {}s", seconds / 60, seconds % 60));
     let mut completed = 0;
@@ -188,11 +186,11 @@ fn progress(s: &App, p: &Pal, id: &str) -> El {
             };
             if started.is_some_and(|start| assistant.created < start) { continue; }
             for part in assistant.parts.iter() {
-                if let Part::Tool { name, status, .. } = part {
-                    match status {
+                if let Part::Tool(tool) = part {
+                    match tool.status {
                         ToolStatus::Completed => completed += 1,
                         ToolStatus::Error => failed += 1,
-                        ToolStatus::Running | ToolStatus::Pending if running => activity.push(name.clone()),
+                        ToolStatus::Running | ToolStatus::Pending if running => activity.push(tool.name.as_str().to_owned()),
                         _ => {},
                     }
                 }
@@ -200,7 +198,7 @@ fn progress(s: &App, p: &Pal, id: &str) -> El {
         }
     }
     let remaining = s.shown_todos(id).into_iter().filter(|todo| !todo.finished()).count();
-    let status = if running { if activity.is_empty() { "Working".to_owned() } else { activity.join(", ") } } else { info.and_then(|session| session.outcome.as_deref()).unwrap_or("Idle").to_owned() };
+    let status = if running { if activity.is_empty() { "Working".to_owned() } else { activity.join(", ") } } else { info.and_then(|session| session.outcome_str()).unwrap_or("Idle").to_owned() };
     col().key("progress-card").w_full().gap(5.0)
         .child(text("Progress").font(UI_MED).color(p.text))
         .child(text(status).font(UI).color(if running { p.info } else { p.muted }).wrap())

@@ -144,6 +144,10 @@ pub trait ProjectsHost: opencode_kernel::AppEnv + opencode_kernel::AppOverlays {
     fn default_dir(&self) -> &str {
         ""
     }
+    /// Active draft's directory (or default directory off a draft).
+    fn draft_dir(&self) -> &str {
+        self.default_dir()
+    }
     /// Updates the default directory for subsequent drafts.
     fn set_default_dir(&mut self, dir: String) {
         let _ = dir;
@@ -166,6 +170,10 @@ pub trait ProjectsHost: opencode_kernel::AppEnv + opencode_kernel::AppOverlays {
     }
     /// Closes Settings if open.
     fn close_settings(&mut self) {}
+    /// Navigates Settings (keeping it open) to the project's General page for `dir`.
+    fn open_settings_project(&mut self, dir: &str, tx: &mut Tx) {
+        let _ = (dir, tx);
+    }
     /// Whether project-centric vertical sidebar navigation is active (`project_navigation`).
     fn project_navigation(&self) -> bool {
         false
@@ -201,7 +209,7 @@ pub trait ProjectsHost: opencode_kernel::AppEnv + opencode_kernel::AppOverlays {
     }
     /// Display label for server connection `conn` (`servers::registry::label`).
     fn server_label(&self, conn: &ServerConn) -> String {
-        opencode_servers::registry::server_label(conn, conn.builtin(), None, opencode_i18n::t!("server.thisComputer"))
+        opencode_servers::registry::server_label(conn, conn.is_local_builtin(), None, opencode_i18n::t!("server.thisComputer"))
     }
     /// Display label for server `key` (`servers::registry::label_of`).
     fn server_label_of(&self, key: &ServerKey) -> String {
@@ -213,11 +221,7 @@ pub trait ProjectsHost: opencode_kernel::AppEnv + opencode_kernel::AppOverlays {
     /// HTTP client handle for `conn`, or `None` if `conn` has no reachable endpoint yet.
     fn server_client(&self, conn: &ServerConn) -> Option<Server> {
         let http = conn.http()?;
-        let server = Server::new(&http.url);
-        Some(match &http.password {
-            Some(p) => server.with_password(p),
-            None => server,
-        })
+        Some(http.apply_auth(Server::new(&http.url)))
     }
     /// Whether `key`'s first reads have landed (`launch::Phase::Connected`).
     fn is_server_connected(&self, key: &ServerKey) -> bool {
@@ -233,6 +237,11 @@ pub trait ProjectsHost: opencode_kernel::AppEnv + opencode_kernel::AppOverlays {
     /// Whether all server sources (including plugin server sources) have finished initial hydration.
     fn server_sources_hydrated(&self) -> bool {
         true
+    }
+    /// Stamp of server topology, health, and connection inputs read by [`crate::home::sync`]
+    /// (constant across session switches and streaming) so off-Home callers stay current.
+    fn home_topology_stamp(&self) -> u64 {
+        0
     }
     /// Stamp of every host input [`crate::home::poll`] reads when syncing Home's server list
     /// (server registry, runtime listing, health, locale, active/parked projects, sessions,

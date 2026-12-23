@@ -32,6 +32,7 @@ const WRITERS: [&str; 16] = [
 const ILLUSTRATORS: [&str; 4] = ["usrnk1", "ludvigrask_", "arvsrn", "iamdavidhill"];
 
 static LEGAL: Icon = Icon { name: "about-legal", view: 91.0, body: include_str!("../../assets/legal.svg.body") };
+#[cfg(not(target_arch = "wasm32"))]
 static BRUSH: Icon = Icon { name: "about-anomaly-brush", view: 110.0, body: include_str!("../../assets/anomaly-brush.svg.body") };
 
 fn copy_version(host: &mut dyn SettingsHost, value: &str, tx: &mut Tx) {
@@ -90,7 +91,7 @@ pub fn view<H: SettingsHost + 'static>(s: &H, p: &Pal) -> El {
         .hover(p.layer2)
         // The ring follows the hover fill, which reaches past the label (`settings.css`, opencode#65215).
         .focus_default(p)
-        .on_press_tx(move |s: &mut H, tx: &mut Tx| copy_version(s, &copy, tx))
+        .on_press(move |s: &mut H, tx: &mut Tx| copy_version(s, &copy, tx))
         .child(text(label).font(BODY).color(p.muted).group_color(p.text));
     let link_hover = LinkPaint::new().color(p.text).underline(p.text);
     let site_words = t!("settings.about.website");
@@ -128,11 +129,12 @@ fn build_about_page<H: SettingsHost + 'static>(s: &H, p: &Pal, others: u32, vers
     let illustrator_links: Vec<(String, String)> = ILLUSTRATORS.iter().map(|w| ((*w).to_owned(), profile(w))).collect();
     let ink = p.muted;
     let (stem, weak) = (ink.alpha(ink.a * 0.2), ink.alpha(ink.a * 0.2 * 0.3));
-    let wordmark = s.about_wordmark(p)
-        .map(|mark| mark.size(32.0 * (WIDTH / HEIGHT) as f32, 32.0))
-        .unwrap_or_else(|| wordmark(&s.settings_pages().wordmark.letters, 32.0 / HEIGHT as f32, stem, weak))
-        .key("settings-about-wordmark");
-    let clipped = |key: &str, glyph: &'static Icon, w: f32, h: f32| el().key(key.to_owned()).size(w, h).clip_soft(0.0).child(icon(glyph, w));
+    let wordmark = wordmark(&s.settings_pages().wordmark.letters, 178.0 / WIDTH as f32, stem, weak).key("settings-about-wordmark");
+    let clipped = |key: &str, glyph: rune::IconSource, w: f32, h: f32| el().key(key.to_owned()).size(w, h).clip_soft(0.0).child(icon(glyph, w));
+    #[cfg(not(target_arch = "wasm32"))]
+    let brush = Some(clipped("settings-about-anomaly-brush", (&BRUSH).into(), 126.72, 48.384));
+    #[cfg(target_arch = "wasm32")]
+    let brush = brush_web::icon_for(s.waker()).map(|ic| clipped("settings-about-anomaly-brush", ic.into(), 126.72, 48.384));
     let content = col()
         .key("settings-about-content")
         .w_full()
@@ -173,7 +175,7 @@ fn build_about_page<H: SettingsHost + 'static>(s: &H, p: &Pal, others: u32, vers
                 .center_y()
                 .hover(p.layer2)
                 .focus_default(p)
-                .on_press_tx(|_: &mut H, tx: &mut Tx| tx.open_playground())
+                .on_press(|_: &mut H, tx: &mut Tx| tx.open_playground())
                 .child(text("Open playground").font(BODY).color(p.muted))]
         } else {
             Vec::new()
@@ -190,7 +192,7 @@ fn build_about_page<H: SettingsHost + 'static>(s: &H, p: &Pal, others: u32, vers
                 .child(notices),
         )
         .child(line("tagline", t!("settings.about.tagline"), false))
-        .child(clipped("settings-about-legal", &LEGAL, 109.2, 19.2))
+        .child(clipped("settings-about-legal", (&LEGAL).into(), 109.2, 19.2))
         .child(
             col()
                 .key("settings-about-copyright")
@@ -198,7 +200,7 @@ fn build_about_page<H: SettingsHost + 'static>(s: &H, p: &Pal, others: u32, vers
                 .items_center()
                 .gap(12.0)
                 .child(line("copyright", t!("settings.about.copyright"), false))
-                .child(clipped("settings-about-anomaly-brush", &BRUSH, 126.72, 48.384)),
+                .children(brush),
         );
     col().key("settings-about").w_full().px(24.0).items_center().child(content)
 }
@@ -225,11 +227,14 @@ const TICK: f64 = 0.075;
 /// The wordmark's letters while the page shows (`AnimatedWordmark`'s `active`): each opening
 /// starts every letter on a random one, which changes each 75 ms tick until its own settle tick,
 /// 6 to 13, then stays right. Under Reduce Motion it is spelled at once.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct Wordmark {
     pub letters: [u8; LETTER_COUNT],
     scramble: Scramble,
-    clock: f64,
+    /// Interior-mutable so idle `poll` frames update the clock without dirtying `SETTINGS_PAGES`.
+    clock: Cell<f64>,
+    #[cfg(target_arch = "wasm32")]
+    brush_rev: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -252,12 +257,19 @@ struct Effects {
 
 impl Default for Wordmark {
     fn default() -> Self {
-        Wordmark { letters: TARGET, scramble: Scramble::Still, clock: 0.0 }
+        Wordmark {
+            letters: TARGET,
+            scramble: Scramble::Still,
+            clock: Cell::new(0.0),
+            #[cfg(target_arch = "wasm32")]
+            brush_rev: 0,
+        }
     }
 }
 
 impl Wordmark {
-    pub fn activate(&mut self, active: bool) {
+    pub fn activate(&mut self, active: bool, now: f64) {
+        self.clock.set(now);
         self.step(Event::Active(active), |_| 0.0);
     }
 
@@ -270,7 +282,7 @@ impl Wordmark {
     fn step(&mut self, event: Event, mut next_unit: impl FnMut(u64) -> f64) -> Effects {
         match (self.scramble, event) {
             (_, Event::Active(active)) => {
-                self.scramble = if active { Scramble::Pending { since: self.clock } } else { Scramble::Still };
+                self.scramble = if active { Scramble::Pending { since: self.clock.get() } } else { Scramble::Still };
                 self.letters = TARGET;
                 Effects::default()
             }
@@ -336,14 +348,19 @@ fn pick(next_unit: &mut impl FnMut(u64) -> f64, seed: u64, below: u8) -> u8 {
 
 /// Runs the scramble on the app's clock: an opening's first letters, then each tick's.
 pub fn poll(s: &mut dyn SettingsHost, now: f64, tx: &mut Tx) -> bool {
+    #[cfg(target_arch = "wasm32")]
+    let web_changed = poll_web_assets(s, tx);
+    #[cfg(not(target_arch = "wasm32"))]
+    let web_changed = false;
     let reduced = s.reduced_motion();
-    let mut w = s.settings_pages().wordmark;
-    if w.scramble == Scramble::Still {
-        s.settings_pages_mut().wordmark.clock = now;
-        return false;
+    let wm = &s.settings_pages().wordmark;
+    if wm.scramble == Scramble::Still {
+        wm.clock.set(now);
+        return web_changed;
     }
+    let mut w = wm.clone();
     let fx = w.step(Event::Poll { now, reduced }, |seed| s.about_random_unit(seed).unwrap_or_else(|| local_unit(seed)));
-    w.clock = now;
+    w.clock.set(now);
     let letters = w.letters_string();
     s.settings_pages_mut().wordmark = w;
     s.on_wordmark_tick(now, &letters);
@@ -353,10 +370,166 @@ pub fn poll(s: &mut dyn SettingsHost, now: f64, tx: &mut Tx) -> bool {
     if let Some(due) = fx.wake {
         tx.wake_after(std::time::Duration::from_secs_f64((due - now).max(0.001)));
     }
-    fx.drew
+    fx.drew || web_changed
 }
 
-/// Renders the scrambling glyphs on the same grid as the draft wordmark.
+#[cfg(target_arch = "wasm32")]
+pub(super) fn request_brush_on_open(waker: Option<rune::Waker>) {
+    brush_web::request_on_open(waker);
+}
+
+#[cfg(target_arch = "wasm32")]
+fn poll_web_assets(s: &mut dyn SettingsHost, tx: &mut Tx) -> bool {
+    let mut changed = false;
+    let rev = brush_web::revision();
+    if s.settings_pages().wordmark.brush_rev != rev {
+        s.settings_pages_mut().wordmark.brush_rev = rev;
+        changed = true;
+    }
+    if notices::poll(s) {
+        changed = true;
+    }
+    if changed {
+        tx.instant();
+    }
+    changed
+}
+
+#[cfg(target_arch = "wasm32")]
+mod brush_web {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::{Mutex, PoisonError};
+
+    use rune::{OwnedIcon, SvgLimits, Waker};
+
+    const URL: &str = "assets/anomaly-brush.svg.body";
+    /// Leaves room for the `<svg viewBox="0 0 110 110">...</svg>` wrapper within `LIMITS.max_svg_bytes`.
+    const MAX_BYTES: u64 = (256 * 1024 - 64) as u64;
+    /// Restricted sanitizer limits sized for `anomaly-brush.svg.body` (~92.5 KiB, 5 paths, max 2,411 cmds).
+    const LIMITS: SvgLimits = SvgLimits {
+        max_svg_bytes: 256 * 1024,
+        max_output_bytes: 256 * 1024,
+        max_path_bytes: 64 * 1024,
+        max_path_commands: 4096,
+        ..SvgLimits::DEFAULT_ICON
+    };
+
+    enum State {
+        Unloaded,
+        Loading(Option<Waker>),
+        Ready(OwnedIcon),
+        Failed,
+    }
+
+    enum Event {
+        Request(Option<Waker>),
+        Retry(Option<Waker>),
+        Loaded(OwnedIcon),
+        Failed,
+    }
+
+    enum Effect {
+        None,
+        Fetch,
+        Wake(Option<Waker>),
+    }
+
+    fn step(state: &mut State, event: Event) -> Effect {
+        match (std::mem::replace(state, State::Unloaded), event) {
+            (State::Unloaded, Event::Request(waker) | Event::Retry(waker))
+            | (State::Failed, Event::Retry(waker)) => {
+                *state = State::Loading(waker);
+                Effect::Fetch
+            }
+            (State::Loading(existing), Event::Request(waker) | Event::Retry(waker)) => {
+                *state = State::Loading(waker.or(existing));
+                Effect::None
+            }
+            (State::Loading(waker), Event::Loaded(icon)) => {
+                *state = State::Ready(icon);
+                Effect::Wake(waker)
+            }
+            (State::Loading(_), Event::Failed) => {
+                *state = State::Failed;
+                Effect::None
+            }
+            (cur, _) => {
+                *state = cur;
+                Effect::None
+            }
+        }
+    }
+
+    static STATE: Mutex<State> = Mutex::new(State::Unloaded);
+    static REV: AtomicU64 = AtomicU64::new(0);
+
+    pub(super) fn revision() -> u64 {
+        REV.load(Ordering::Acquire)
+    }
+
+    pub(super) fn request_on_open(waker: Option<Waker>) {
+        let effect = {
+            let mut state = STATE.lock().unwrap_or_else(PoisonError::into_inner);
+            step(&mut state, Event::Retry(waker))
+        };
+        if matches!(effect, Effect::Fetch) {
+            spawn_fetch();
+        }
+    }
+
+    pub(super) fn icon_for(waker: Option<Waker>) -> Option<OwnedIcon> {
+        let effect = {
+            let mut state = STATE.lock().unwrap_or_else(PoisonError::into_inner);
+            if let State::Ready(ic) = &*state {
+                return Some(ic.clone());
+            }
+            step(&mut state, Event::Request(waker))
+        };
+        if matches!(effect, Effect::Fetch) {
+            spawn_fetch();
+        }
+        None
+    }
+
+    fn spawn_fetch() {
+        let started = rune::task::spawn("about-brush", || {
+            let fetched = opencode_kit::client::Server::anonymous("")
+                .get_bytes_with_limit(URL, MAX_BYTES)
+                .ok()
+                .and_then(|bytes| String::from_utf8(bytes).ok())
+                .and_then(|body| {
+                    let trimmed = body.trim();
+                    if trimmed.is_empty() {
+                        return None;
+                    }
+                    let wrapped = ["<svg viewBox=\"0 0 110 110\">", trimmed, "</svg>"].concat();
+                    OwnedIcon::from_restricted_svg_with_limits("about-anomaly-brush", &wrapped, &LIMITS).ok()
+                });
+            let event = match fetched {
+                Some(ic) => Event::Loaded(ic),
+                None => Event::Failed,
+            };
+            let effect = {
+                let mut state = STATE.lock().unwrap_or_else(PoisonError::into_inner);
+                step(&mut state, event)
+            };
+            if let Effect::Wake(waker) = effect {
+                REV.fetch_add(1, Ordering::Release);
+                if let Some(wake) = waker {
+                    wake();
+                }
+            }
+        });
+        if started.is_err() {
+            let mut state = STATE.lock().unwrap_or_else(PoisonError::into_inner);
+            drop(step(&mut state, Event::Failed));
+        }
+    }
+}
+
+/// The wordmark spelling `letters`, `k` points a unit of its 234 by 42 grid, each letter 30 on.
+/// Matches `.settings-about-wordmark { width: 178px; height: 32px; }` (avoiding `42 * 178/234 = 31.95`
+/// flooring by 1 px at 1.5x scale).
 fn wordmark(letters: &[u8; LETTER_COUNT], k: f32, stem: rune::Color, weak: rune::Color) -> El {
     let mut logo = el().size((WIDTH as f32 * k).round(), (HEIGHT as f32 * k).round()).dir(rune::Direction::Ltr).pixel_snap(false);
     for (i, &letter) in letters.iter().enumerate() {

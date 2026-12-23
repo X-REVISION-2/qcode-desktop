@@ -1,10 +1,12 @@
 //! File viewer toolbars, picture metadata badges, Open-in split button, and the artifact `...` menu.
 
+use opencode_ui::focus::FocusExt;
+use opencode_ui::palette::{Pal, kit};
 use opencode_ui::popup::{Item, Menu, MenuButton as _, PopupHost};
+use opencode_ui::style::{UI_MED, UI_SMALL};
 use rune::{Align, Anim, Color, El, Icon, Shadow, TextStyle, Tx, el, icon, row, text};
 use rune_kit::Loader;
 use rune_theme_opencode::icons as ic;
-use opencode_ui::palette::{Pal, kit};
 
 use crate::{FilesHost, markdown, view};
 
@@ -15,16 +17,18 @@ pub(super) const META_MIN_W: f32 = 600.0;
 
 fn tool_shell(p: &Pal, key: &'static str, glyph: &'static Icon, on: bool, label: &'static str, help: &str) -> El {
     el().key(key)
-        .size(25.0, 25.0)
-        .radius(5.0)
+        .size(28.0, 28.0)
+        .radius(6.0)
         .center()
+        .focus_default(p)
         .fill(if on { p.row_active } else { Color::TRANSPARENT })
-        .hover(p.hover)
+        .hover(if on { p.row_active } else { p.hover })
+        .press(p.pressed)
         .hover_motion(INSTANT, INSTANT)
         .role("button")
         .label(label)
         .help(help.to_owned())
-        .child(icon(glyph, 13.0).color(if on { p.icon } else { p.icon_muted }))
+        .child(icon(glyph, 16.0).color(if on { p.icon } else { p.icon_muted }))
 }
 
 /// A toolbar button: `glyph`, filled while `on`, saying `help` on hover.
@@ -37,22 +41,20 @@ pub(super) fn tool<H: 'static>(
     help: &str,
     press: impl Fn(&mut H, &mut Tx) + 'static,
 ) -> El {
-    tool_shell(p, key, glyph, on, label, help).on_press_tx(press)
+    tool_shell(p, key, glyph, on, label, help).on_press(press)
 }
 
-/// A picture's details in the toolbar (`artifact-metadata`): 13 px `text-faint` tabular figures,
-/// 6 apart with a `·` between, 12 before the actions; shown while the pointer is on the toolbar
-/// or focus is in it, and not at all in a view `META_MIN_W` wide or narrower.
+/// A picture's details in the toolbar (`artifact-metadata`): 12 pt `text-faint` tabular figures,
+/// 6 apart with a `·` between, legible at rest whenever the view is wider than `META_MIN_W`.
 pub(super) fn picture_meta(p: &Pal, items: Vec<String>) -> El {
-    const META: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0).features("'tnum' 1");
+    const META: TextStyle = UI_SMALL.features("'tnum' 1");
     let mut out = row()
         .key("files-meta")
         .gap(6.0)
         .mr(6.0)
         .center_y()
         .shrink()
-        .min_w(0.0)
-        .group_opacity(0.0, 1.0);
+        .min_w(0.0);
     for (i, item) in items.into_iter().enumerate() {
         if i > 0 {
             out = out.child(text("·").font(META).color(p.faint));
@@ -82,6 +84,18 @@ fn open_in_toolbar_menu(host: &mut dyn FilesHost, rel: &str, anchor: &str, tx: &
     );
 }
 
+/// Looks up a bundled desktop "Open in …" app mark; gated off `wasm32` (where `can_open_in()`
+/// is always `false`) so `--gc-sections` drops `rune_theme_opencode::app_icons` (~75 KB).
+#[cfg(not(target_arch = "wasm32"))]
+fn named_app_icon(id: &str, dark: bool) -> Option<&'static Icon> {
+    rune_theme_opencode::app_icons::named(id, dark)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn named_app_icon(_id: &str, _dark: bool) -> Option<&'static Icon> {
+    None
+}
+
 /// The toolbar's split button for `rel` (`split-button-v2`): 28 pt tall with 6 pt corners and a
 /// 1 pt `border-muted` ring; the remembered app's 16 pt mark opens it, the chevron lists the rest.
 pub(super) fn open_in_button<H: FilesHost + PopupHost + 'static>(
@@ -99,10 +113,10 @@ pub(super) fn open_in_button<H: FilesHost + PopupHost + 'static>(
     let (rel_main, rel_menu) = (rel.to_owned(), rel.to_owned());
     let chevron_key = format!("{key}-menu");
     let anchor = chevron_key.clone();
-    let mark = match rune_theme_opencode::app_icons::named(cur.icon, p.dark) {
-        _ if cur.busy => Loader::new().size(14.0).build(kit(p)),
+    let mark = match named_app_icon(cur.icon, p.dark) {
+        _ if cur.busy => Loader::new().size(14.0).build(&kit(p)),
         Some(glyph) => icon(glyph, 16.0),
-        None => el().size(16.0, 16.0),
+        None => s.app_icon(p, cur.icon).unwrap_or_else(|| el().size(16.0, 16.0)),
     };
     let main = el()
         .key(format!("{key}-run"))
@@ -115,7 +129,7 @@ pub(super) fn open_in_button<H: FilesHost + PopupHost + 'static>(
         .label(opencode_i18n::t!("plugin.file.open.ariaLabel", app = cur.label))
         .help(opencode_i18n::t!("plugin.file.open.ariaLabel", app = cur.label))
         .layer_opacity(if cur.busy { 0.5 } else { 1.0 })
-        .on_press_tx(move |s: &mut H, tx: &mut Tx| {
+        .on_press(move |s: &mut H, tx: &mut Tx| {
             tx.instant();
             s.open_in_launch_current(&rel_main, false, false);
         })
@@ -140,12 +154,13 @@ pub(super) fn open_in_button<H: FilesHost + PopupHost + 'static>(
         })
         .child(icon(&ic::CHEVRON_DOWN, 14.0).color(p.icon));
     let chev = opencode_ui::focus::split_half(chev, p, 6.0, true);
+    // Outer corners are rounded directly on `main` ([6, 0, 0, 6]) and `chev` ([0, 6, 6, 0]) via
+    // `split_half` (mirrored automatically by Rune in RTL), avoiding a container `clip_rounded` layer.
     Some(
         row()
             .key(key)
             .h(28.0)
             .radius(6.0)
-            .clip_rounded(6.0)
             .box_shadow(Shadow { spread: 1.0, color: p.border_muted, inset: true, ..Shadow::default() })
             .center_y()
             .child(main)
@@ -167,6 +182,8 @@ fn on_copy_content(host: &mut dyn FilesHost, sid: &str, path: &str, tx: &mut Tx)
     host.toast_succeed(opencode_i18n::t!("common.copied").to_owned(), String::new());
 }
 
+#[cold]
+#[inline(never)]
 fn plain_error(raw: &str) -> String {
     let e = raw.trim();
     let e = match e.rfind(" (os error ") {
@@ -265,7 +282,7 @@ pub(super) fn artifact_toolbar<H: FilesHost + PopupHost + 'static>(
     meta: Option<Vec<String>>,
     edit: Option<El>,
 ) -> El {
-    const NAME: TextStyle = TextStyle::new(13.0, 530.0).lh(16.0);
+    const NAME: TextStyle = UI_MED;
     let name = opencode_kit::path::basename(path).to_owned();
     let dir = artifact_directory(root, path).map(str::to_owned);
     let mode_label = if rendered {
@@ -378,9 +395,7 @@ fn artifact_menu(host: &dyn FilesHost, path: &str, source: bool, previewable: bo
         };
         menu = menu.item(Item::new("mode", label));
     }
-    // A file outside the session's folder (`links::open_outside_file`) can be shown in the file
-    // manager where the server shares this machine's files, and nothing else: no app opens it
-    // and the browser pane does not take it.
+    // Workspace previews take relative paths only.
     let outside = crate::data::is_outside(path);
     if !outside && host.opens_as_page(path) {
         menu = menu.item(Item::new("open-browser", opencode_i18n::t!("plugin.file.view.openInBrowser")));
@@ -408,7 +423,7 @@ fn action<H: 'static>(
     label: &'static str,
     press: impl Fn(&mut H, &mut Tx) + 'static,
 ) -> El {
-    action_face(p, key, glyph, label).on_press_tx(press)
+    tool_shell(p, key, glyph, false, label, label).on_press(press)
 }
 
 /// [`action`] as a menu button: its menu opens as the mouse button goes down.
@@ -419,19 +434,5 @@ fn menu_action<H: PopupHost + 'static>(
     label: &'static str,
     open: impl Fn(&mut H, &mut Tx) + 'static,
 ) -> El {
-    action_face(p, key, glyph, label).menu_button(key, open)
-}
-
-fn action_face(p: &Pal, key: &'static str, glyph: &'static Icon, label: &'static str) -> El {
-    el().key(key)
-        .size(28.0, 28.0)
-        .radius(6.0)
-        .center()
-        .hover(p.hover)
-        .press(p.pressed)
-        .hover_motion(INSTANT, INSTANT)
-        .role("button")
-        .label(label)
-        .help(label)
-        .child(icon(glyph, 16.0).color(p.icon_muted))
+    tool_shell(p, key, glyph, false, label, label).menu_button(key, open)
 }

@@ -6,6 +6,7 @@
 
 use rune::Tx;
 
+#[cfg(not(target_arch = "wasm32"))]
 use super::OPEN;
 use crate::App;
 
@@ -43,13 +44,59 @@ impl App {
     /// Whether another window of the app is open (a torn-out tab's window still following the
     /// pointer doesn't count).
     pub(crate) fn other_windows(&self) -> bool {
-        let id = &rune::Tracked::untracked(&self.window).id;
-        OPEN.with(|o| o.borrow().iter().any(|w| w.id != *id && w.life.saved()))
+        #[cfg(target_arch = "wasm32")]
+        {
+            false
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let id = &rune::Tracked::untracked(&self.window).id;
+            OPEN.with(|o| o.borrow().iter().any(|w| w.id != *id && w.life.saved()))
+        }
     }
 
-    /// ⌘W and File › Close Tab.
+    /// Whether any other live window (main, popped-out Settings, torn, or closing) exists beside
+    /// this one, sharing process-wide plugin `app_half` instances.
+    pub(crate) fn any_other_live_window(&self) -> bool {
+        #[cfg(target_arch = "wasm32")]
+        {
+            false
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let id = &rune::Tracked::untracked(&self.window).id;
+            OPEN.with(|o| {
+                o.borrow().iter().any(|w| {
+                    w.id != *id
+                        && matches!(
+                            w.life,
+                            super::life::Life::Open
+                                | super::life::Life::Torn
+                                | super::life::Life::Settings
+                                | super::life::Life::Closing
+                        )
+                })
+            })
+        }
+    }
+
+    /// ⌘W / Ctrl+W and File › Close Tab: closes the open side region's selected closable tab
+    /// (or focused bottom dock tab) regardless of keyboard focus, falling through to closing the
+    /// active session tab only when no closable panel tab is open.
     pub(crate) fn close_tab_key(&mut self, tx: &mut Tx) {
         // Popped-out Settings window: ⌘W closes the window (`shell.tsx` `settings.window.close`, `opencode#67759`).
+        if self.window.is_settings() {
+            tx.close_window();
+            return;
+        }
+        if self.try_close_side_tab(tx) {
+            return;
+        }
+        self.close_session_tab_key(tx);
+    }
+
+    /// ⌥⌘W / Ctrl+Alt+W (`Bind::TabCloseSession`): closes the active session tab directly.
+    pub(crate) fn close_session_tab_key(&mut self, tx: &mut Tx) {
         if self.window.is_settings() {
             tx.close_window();
             return;
@@ -58,8 +105,9 @@ impl App {
         if self.tab_layout() == crate::layout_state::TabLayout::Inbox {
             return;
         }
-        match close_key(self.current_tab(), !self.tabs.is_empty(), self.other_windows()) {
-            CloseKey::Tab(id) => self.close_tab(&id, tx),
+        let has_tabs = self.tabs.iter().any(|t| !crate::tabs::strip_motion::closing(self, t));
+        match close_key(self.current_tab(), has_tabs, self.other_windows()) {
+            CloseKey::Tab(id) => self.close_tab_animated(&id, tx),
             CloseKey::Window => self.close_window(tx),
             CloseKey::Nothing => {}
         }
@@ -74,9 +122,7 @@ impl App {
         let others = self.other_windows();
         match close_window(others, cfg!(target_os = "macos")) {
             CloseWindow::Close => {
-                if crate::files::editor::hold_close(self, tx) {
-                    return;
-                }
+                if crate::files::editor::hold_close(self, tx) { return; }
                 #[cfg(not(target_arch = "wasm32"))]
                 if !cfg!(target_os = "macos") && !others && crate::background_notice::holds_quit(self, tx) {
                     return;
@@ -107,34 +153,33 @@ impl App {
     /// ⌥⇧⌘W and File › Close All (AppKit's alternate of Close Window): every other window closes,
     /// and this one goes as Close Window takes the last (on macOS it hides; the app keeps running).
     pub(crate) fn close_all_windows(&mut self, tx: &mut Tx) {
-        let id = self.window.id.clone();
-        let others: Vec<_> = OPEN.with(|o| o.borrow().iter().filter(|w| w.id != id && (w.life.saved() || w.life.is_settings())).map(|w| w.app.clone()).collect());
-        for app in others {
-            app.update(|s, tx| {
-                if !crate::files::editor::hold_close(s, tx) {
-                    tx.close_window();
-                }
-            });
+        #[cfg(target_arch = "wasm32")]
+        {
+            tx.close_window();
         }
-        match self.app_handle() {
-            Some(app) if cfg!(target_os = "macos") && !rune::quitting() => {
-                self.window.hidden = true;
-                self.window.focused = false;
-                if crate::plugin_host::services::app_meta::step_visibility(
-                    self,
-                    crate::plugin_host::services::app_meta::VisibilityEvent::Hidden(true),
-                ) {
-                    crate::plugin_host::bump();
-                }
-                super::set_focused(&self.window.id, false);
-                crate::plugin_host::aux_windows::hide_all(self);
-                self.sync_visible_browser_tabs();
-                app.hide();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let id = self.window.id.clone();
+            let others: Vec<_> = OPEN.with(|o| o.borrow().iter().filter(|w| w.id != id && (w.life.saved() || w.life.is_settings())).map(|w| w.app.clone()).collect());
+            for app in others {
+                app.update(|s, tx| { if !crate::files::editor::hold_close(s, tx) { tx.close_window(); } });
             }
-            _ => {
-                if !crate::files::editor::hold_close(self, tx) {
-                    tx.close_window();
+            match self.app_handle() {
+                Some(app) if cfg!(target_os = "macos") && !rune::quitting() => {
+                    self.window.hidden = true;
+                    self.window.focused = false;
+                    if crate::plugin_host::services::app_meta::step_visibility(
+                        self,
+                        crate::plugin_host::services::app_meta::VisibilityEvent::Hidden(true),
+                    ) {
+                        crate::plugin_host::bump();
+                    }
+                    super::set_focused(&self.window.id, false);
+                    crate::plugin_host::aux_windows::hide_all(self);
+                    self.sync_visible_browser_tabs();
+                    app.hide();
                 }
+                _ => { if !crate::files::editor::hold_close(self, tx) { tx.close_window(); } },
             }
         }
     }
@@ -157,7 +202,14 @@ impl App {
     }
 
     pub(crate) fn app_handle(&self) -> Option<rune::AppHandle<App>> {
-        let id = &self.window.id;
-        OPEN.with(|o| o.borrow().iter().find(|w| &w.id == id).map(|w| w.app.clone()))
+        #[cfg(target_arch = "wasm32")]
+        {
+            None
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let id = &self.window.id;
+            OPEN.with(|o| o.borrow().iter().find(|w| &w.id == id).map(|w| w.app.clone()))
+        }
     }
 }

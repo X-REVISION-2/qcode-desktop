@@ -19,6 +19,24 @@ const KEY: &str = "app-menu";
 /// The menu's width (`.desktop-app-menu`).
 const W: f32 = 160.0;
 
+/// Help › Share feedback and Report a bug. Unlike Desktop (`packages/app/src/shell/commands/desktop-menu.ts`),
+/// a dev build sends them to this repo; stable's go to `anomalyco/opencode`, where Desktop's do (its
+/// `template=` names use `_`, but the repo's templates are `feature-request.yml` and `bug-report.yml`).
+const STABLE: bool = match option_env!("OPENCODE_RUNE_BUILD_CHANNEL") {
+    Some(channel) => matches!(channel.as_bytes(), b"stable"),
+    None => false,
+};
+pub(crate) const FEEDBACK_URL: &str = if STABLE {
+    "https://github.com/anomalyco/opencode/issues/new?template=feature-request.yml"
+} else {
+    "https://github.com/anomalyco/opencode-rune/issues/new?labels=enhancement"
+};
+pub(crate) const BUG_URL: &str = if STABLE {
+    "https://github.com/anomalyco/opencode/issues/new?template=bug-report.yml"
+} else {
+    "https://github.com/anomalyco/opencode-rune/issues/new?labels=bug"
+};
+
 /// What an item does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Act {
@@ -46,6 +64,10 @@ pub(crate) enum Act {
     Minimize,
     Maximize,
     ExportLogs,
+    /// macOS's App › Install CLI…, linking the bundled `opencode-cli` onto `PATH`.
+    InstallCli,
+    /// Check for Updates…, which macOS keeps in its app menu (`updater`'s menubar item).
+    CheckForUpdates,
     Open(&'static str),
 }
 
@@ -102,7 +124,7 @@ const MENUS: [(&str, opencode_i18n::Key, &[Row]); 6] = [
         it(opencode_i18n::key!("desktop.menu.toggleTerminal"), Act::ToggleTerminal, Keys::Plugin(crate::keymap::TERMINAL_TOGGLE)),
         None,
         it(opencode_i18n::key!("desktop.menu.reload"), Act::Reload, Keys::None),
-        it(opencode_i18n::key!("desktop.menu.toggleDeveloperTools"), Act::DevTools, Keys::None),
+        it(opencode_i18n::key!("desktop.menu.toggleDeveloperTools"), Act::DevTools, Keys::Command(Bind::Knobs)),
         None,
         it(opencode_i18n::key!("desktop.menu.actualSize"), Act::ActualSize, Keys::Fixed("Ctrl+0")),
         it(opencode_i18n::key!("desktop.menu.zoomIn"), Act::ZoomIn, Keys::Fixed("Ctrl++")),
@@ -127,9 +149,10 @@ const MENUS: [(&str, opencode_i18n::Key, &[Row]); 6] = [
         it(opencode_i18n::key!("desktop.menu.documentation"), Act::Open("https://opencode.ai/docs"), Keys::None),
         it(opencode_i18n::key!("desktop.menu.supportForum"), Act::Open("https://discord.com/invite/opencode"), Keys::None),
         it(opencode_i18n::key!("desktop.menu.exportLogs"), Act::ExportLogs, Keys::None),
+        it(opencode_i18n::key!("plugin.updater.menu.check"), Act::CheckForUpdates, Keys::None),
         None,
-        it(opencode_i18n::key!("desktop.menu.shareFeedback"), Act::Open("https://github.com/anomalyco/opencode/issues/new?template=feature_request.yml"), Keys::None),
-        it(opencode_i18n::key!("desktop.menu.reportBug"), Act::Open("https://github.com/anomalyco/opencode/issues/new?template=bug_report.yml"), Keys::None),
+        it(opencode_i18n::key!("desktop.menu.shareFeedback"), Act::Open(FEEDBACK_URL), Keys::None),
+        it(opencode_i18n::key!("desktop.menu.reportBug"), Act::Open(BUG_URL), Keys::None),
     ]),
 ];
 
@@ -156,10 +179,7 @@ fn glyph_button(s: &App, p: &Pal) -> El {
         .hover_motion(crate::view::INSTANT, crate::view::INSTANT)
         // Desktop remembers the focused field and puts it back for the Edit items.
         .keeps_text_selection()
-        .menu_button(KEY, |s: &mut App, tx: &mut Tx| {
-            tx.instant();
-            open_menu(s, tx);
-        })
+        .menu_button(KEY, open_menu)
         .child(icon(&ic::MENU, 16.0).color(if open { p.icon } else { p.icon_muted }))
 }
 
@@ -188,7 +208,7 @@ fn menu(s: &App) -> Menu {
         let theirs: Vec<_> = plugin_items.iter().filter(|e| e.menu.eq_ignore_ascii_case(name)).collect();
         let mut placed = vec![false; theirs.len()];
         let make_plugin_item = |e: &crate::plugin_host::contrib::MenubarEntry| {
-            let mut item = Item::new(format!("{PLUGIN}{}", e.key), e.title.clone()).enabled(e.enabled);
+            let mut item = Item::new([PLUGIN, e.key].concat(), e.title.clone()).enabled(e.enabled);
             if let Some(bind) = e.bind.as_deref()
                 && let Ok(kb) = bind.parse::<rune::Keybind>()
                 && let Some(chord) = kb.chords().first().copied()
@@ -282,6 +302,8 @@ fn act_slug(act: Act) -> &'static str {
         Act::Minimize => "minimize",
         Act::Maximize => "maximize",
         Act::ExportLogs => "export-logs",
+        Act::InstallCli => "install-cli",
+        Act::CheckForUpdates => "check-for-updates",
         Act::Open(_) => "open",
     }
 }
@@ -315,12 +337,34 @@ fn caps(keys: Keys) -> Vec<String> {
     }
 }
 
+/// Whether a modal dialog currently owns keyboard shortcuts (including `⌘W` / `Ctrl+W`),
+/// so File › Close Tab must not close an underlying side or session tab behind it.
+fn close_tab_blocked_by_modal(s: &App) -> bool {
+    if s.kernel.overlays.has_kind(opencode_kernel::OverlayKind::Dialog)
+        || crate::background_notice::is_open(s)
+    {
+        return true;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if s.kernel
+        .slots
+        .try_untracked(&crate::surfaces::browser::prompts::BROWSER_PROMPTS)
+        .is_some_and(|p| p.dialog_target.is_some() || p.auth_target.is_some())
+    {
+        return true;
+    }
+    false
+}
+
 /// Toggle Terminal needs a session, as Desktop's `terminal.toggle` command does, and Toggle
 /// Sidebar a sidebar, which top tabs don't have.
 fn enabled(s: &App, act: Act) -> bool {
     match act {
         Act::ToggleTerminal => s.active_session_id().is_some(),
         Act::ToggleSidebar => s.shows_sidebar(),
+        Act::CloseTab => !close_tab_blocked_by_modal(s),
+        // Off where no updater runs, as the app menu's item is (`main.ts:123`).
+        Act::CheckForUpdates => crate::updater::shared_enabled(),
         _ => true,
     }
 }
@@ -340,7 +384,11 @@ pub(crate) fn run(s: &mut App, act: Act, tx: &mut Tx) {
                 crate::windows::new_window(s);
             }
         }
-        Act::CloseTab => s.close_tab_key(tx),
+        Act::CloseTab => {
+            if !close_tab_blocked_by_modal(s) {
+                s.close_tab_key(tx);
+            }
+        }
         Act::CloseWindow => s.close_window(tx),
         Act::CloseAll => s.close_all_windows(tx),
         Act::Edit(key) => {
@@ -359,8 +407,7 @@ pub(crate) fn run(s: &mut App, act: Act, tx: &mut Tx) {
             s.resync_view();
         }
         Act::DevTools => {
-            tx.instant();
-            s.diag.knobs.toggle();
+            crate::knobs::toggle(s, tx);
         }
         Act::ActualSize => s.zoom_by(0, tx),
         Act::ZoomIn => s.zoom_by(1, tx),
@@ -377,6 +424,13 @@ pub(crate) fn run(s: &mut App, act: Act, tx: &mut Tx) {
         Act::Minimize => tx.minimize(),
         Act::Maximize => tx.toggle_maximized(),
         Act::ExportLogs => s.export_logs(),
+        Act::InstallCli => s.install_cli(),
+        // Its words never change, so it only ever checks: a ready update answers with Update
+        // Ready (Restart Now / Later), never a restart the label didn't promise.
+        Act::CheckForUpdates => {
+            crate::updater::check_with_dialog(s);
+            tx.animated();
+        }
         Act::Open(url) => {
             crate::open_in::open_external(tx, url);
         }

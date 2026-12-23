@@ -3,23 +3,12 @@
 
 #![forbid(unsafe_code)]
 
-use std::cell::Cell;
 use std::collections::BTreeMap;
 
 use opencode_plugin_spec::{self as spec, ContributionKind, Record};
 use rune_psychoscript::bridge::{HostCtx, Val};
 use rune_psychoscript::{Data, Host, JsError, JsFn, JsObj, JsResult};
 use serde::de::DeserializeOwned;
-
-thread_local! {
-    /// Set by wrapped `Slot` render functions when a JS callback returns `null` or `undefined`.
-    static LAST_SLOT_RETURNED_NIL: Cell<bool> = const { Cell::new(false) };
-}
-
-/// Clears and returns whether the last `Slot` render call returned `null` / `undefined`.
-pub fn take_last_slot_returned_nil() -> bool {
-    LAST_SLOT_RETURNED_NIL.replace(false)
-}
 
 /// Which half of a plugin.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,35 +98,7 @@ impl Contribs {
             K::ComposerPill => push(ctx, &mut self.composer_pills, obj, key, warn),
             K::CodeBlock => push(ctx, &mut self.code_blocks, obj, key, warn),
             K::CodeBlockAction => push(ctx, &mut self.code_block_actions, obj, key, warn),
-            K::Slot => {
-                push(ctx, &mut self.slots, obj, key, warn)?;
-                // Upstream `rune-psychoscript` turns nullish render returns into an opaque
-                // `rune::el()` inside `take_root`, so we observe `out.is_nullish()` here to let
-                // `surfaces.rs` collapse empty slots without wrapping them in host chrome.
-                if let Some(slot) = self.slots.iter_mut().find(|c| c.key == key)
-                    && let Some(orig) = slot.fns.remove("render")
-                {
-                    let wrapped_val = ctx.new_local_fn("slot.render", move |ctx, args| {
-                        let f = orig.val(ctx);
-                        let out = if args.len() <= 4 {
-                            let mut stack = [Val::UNDEFINED; 4];
-                            for (i, dst) in stack.iter_mut().enumerate().take(args.len()) {
-                                *dst = args.get(i);
-                            }
-                            ctx.call_fn_val(f, Val::UNDEFINED, &stack[..args.len()])?
-                        } else {
-                            let call_args: Vec<Val> = (0..args.len()).map(|i| args.get(i)).collect();
-                            ctx.call_fn_val(f, Val::UNDEFINED, &call_args)?
-                        };
-                        LAST_SLOT_RETURNED_NIL.set(out.is_nullish());
-                        Ok(out)
-                    });
-                    if let Some(wrapped) = JsFn::pin(ctx, wrapped_val) {
-                        slot.fns.insert("render", wrapped);
-                    }
-                }
-                Ok(())
-            }
+            K::Slot => push(ctx, &mut self.slots, obj, key, warn),
             K::Theme => push(ctx, &mut self.themes, obj, key, warn),
             K::FileViewer => push(ctx, &mut self.file_viewers, obj, key, warn),
             K::ServerSource => push(ctx, &mut self.server_sources, obj, key, warn),
@@ -214,6 +175,7 @@ fn push<S: DeserializeOwned + Record>(
     Ok(())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 const PLUGIN_MODULE: &str = r#"
 return (function(hot, contract) {
   function define(half) {
@@ -255,8 +217,16 @@ pub fn register_modules(host: &mut Host<'_>) -> JsResult<JsObj> {
         let hot_obj = JsObj::pin(ctx, hot_val)
             .ok_or_else(|| JsError::runtime("register_modules: failed to pin hot-state object"))?;
         let contract_val = ctx.new_str(spec::CONTRACT);
+        #[cfg(not(target_arch = "wasm32"))]
+        let plugin_val = crate::chunk::eval_call(
+            ctx,
+            "=@opencode/plugin",
+            PLUGIN_MODULE,
+            &[hot_val, contract_val],
+        )?;
+        #[cfg(target_arch = "wasm32")]
         let plugin_val =
-            crate::chunk::eval_call(ctx, "=@opencode/plugin", PLUGIN_MODULE, &[hot_val, contract_val])?;
+            crate::chunk::eval_call_precompiled(ctx, "=@opencode/plugin", &[hot_val, contract_val])?;
         (hot_obj, plugin_val)
     };
     host.register_module("@opencode/plugin", plugin_val);

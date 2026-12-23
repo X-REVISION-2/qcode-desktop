@@ -73,8 +73,8 @@ fn action(
     press: impl Fn(&mut App, &mut Tx) + 'static,
 ) -> El {
     button(label, ButtonVariant::Ghost)
-        .on_press_tx(press)
-        .build(kit(p))
+        .on_press(press)
+        .build(&kit(p))
         .key(key)
 }
 
@@ -245,8 +245,8 @@ pub(super) fn editor(p: &Pal, sid: &str, doc: Document, b: &Buffer) -> El {
                 ButtonVariant::Outline,
             )
             .shortcut(input::SAVE.label())
-            .on_press_tx(move |app: &mut App, tx| save(app, &session, &save_doc, tx))
-            .build(kit(p))
+            .on_press(move |app: &mut App, tx: &mut Tx| save(app, &session, &save_doc, tx))
+            .build(&kit(p))
             .key("workspace-editor-save")
             .disabled(!b.can_save()),
         );
@@ -258,7 +258,7 @@ pub(super) fn editor(p: &Pal, sid: &str, doc: Document, b: &Buffer) -> El {
         .language_opt(lang.map(str::to_owned))
         .syntax_theme(
             p.syntax
-                .syntax(SyntaxTheme::from_kit(kit(p)), p.diff_add, p.diff_del),
+                .syntax(SyntaxTheme::from_kit(&kit(p)), p.diff_add, p.diff_del),
         )
         .style(TextStyle::new(13.0, 440.0).mono().lh(LINE_HEIGHT))
         .height(b.height as f32)
@@ -301,7 +301,7 @@ pub(super) fn editor(p: &Pal, sid: &str, doc: Document, b: &Buffer) -> El {
                 tx.live_only();
             }
         })
-        .child(code.build(kit(p)).key(code_input(&doc)));
+        .child(code.build(&kit(p)).key(code_input(&doc)));
     let state = if saving {
         "Saving…"
     } else if matches!(b.save, Save::Reloading) {

@@ -6,89 +6,76 @@
 //! ([`crate::preview`]), or a page's, the timeline holding its loading look until then
 //! (`session_view::returning`).
 //!
-//! Written once a change has held still for [`SETTLE`] (a scroll writes when it stops, not per
-//! frame), through the kill-safe tier like every window row. A session read at its end keeps no
+//! Written after [`SETTLE`] of quiet or [`MAX_WAIT`] of continuous changes,
+//! through the kill-safe tier like every window row. A session read at its end keeps no
 //! place. The disclosures keep the [`OPENED`] most recently toggled. Desktop keeps a detached
 //! timeline only while the app runs (`session/timeline/cache.ts`).
 
-use std::collections::HashMap;
+use std::cell::{Cell, RefCell};
 
-use rune::Tx;
-use serde_json::{Map, Value, json};
 use opencode_ui::scroller::Place;
+use rune::Tx;
+use serde_json::{Value, json};
 
 use crate::{RestoreHost, RestoreRoute};
 
+mod due;
+mod settle;
+mod value;
+
+use due::{poll_due, poll_preview_due};
+use settle::{Change, WriteState};
+pub(crate) use settle::{Settle, SettleEffect, SettleEvent};
+use value::{
+    StructStamp, arm_wake, build_places_value, collect_places, opened_rows, round_at, same_place,
+    same_places,
+};
+
 const KEY: &str = "rune.timeline";
-/// How long a change holds still before it's written.
-const SETTLE: f64 = 0.25;
+/// How long a scroll or disclosure change holds still before `rune.timeline` is written.
+const SETTLE: f64 = 3.0;
+/// Journal a moving timeline at least this often when the UI keeps polling.
+const MAX_WAIT: f64 = 6.0;
+const CLOCK_EPS: f64 = 1e-9;
+/// Total dwell time on a scrolled turn before updating `session_preview` (`preview_place`),
+/// preventing repeated 48 KiB preview rewrites while reading through history.
+const PREVIEW_DWELL: f64 = 10.0;
+/// Minimum interval between active-scroll `Recall` samples while the shown session is detached.
+/// Well under `SETTLE` (3.0 s) so settle timing stays crisp without polling `Recall` at 165 Hz.
+const SAMPLE_INTERVAL: f64 = 0.25;
 /// How many opened or shut rows the window keeps.
 const OPENED: usize = 200;
-
-/// Debounce state for a pending persistence value waiting to hold still for a settle delay.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) enum Settle<T> {
-    #[default]
-    Idle,
-    /// Holding `value` unchanged since `since`; ready to persist once `now - since >= delay`.
-    Waiting { value: T, since: f64 },
-}
-
-pub(crate) enum SettleEvent<T> {
-    /// Current value matches what is already persisted (or was written immediately): reset to idle.
-    Matched,
-    /// Current value differs from what is persisted; arm or complete the settle delay.
-    Changed { value: T, now: f64, delay: f64 },
-}
-
-pub(crate) enum SettleEffect<T> {
-    None,
-    /// Wait until this clock timestamp before polling again.
-    WakeAt(f64),
-    /// The value held still for `delay`: persist it now.
-    Ready(T),
-}
-
-impl<T: PartialEq> Settle<T> {
-    pub(crate) fn is_idle(&self) -> bool {
-        matches!(self, Self::Idle)
-    }
-
-    /// Read-only check for the hot path: returns `Some(wake_at)` when already waiting on the same
-    /// value and `delay` has not elapsed yet, so callers avoid mutating `Tracked` state.
-    pub(crate) fn wake_if(&self, same: impl FnOnce(&T) -> bool, now: f64, delay: f64) -> Option<f64> {
-        match self {
-            Self::Waiting { value, since } if same(value) && now - *since + 1e-9 < delay => Some(*since + delay),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn step(&mut self, event: SettleEvent<T>) -> SettleEffect<T> {
-        match (std::mem::take(self), event) {
-            (_, SettleEvent::Matched) => SettleEffect::None,
-            (Self::Waiting { value: prev, since }, SettleEvent::Changed { value, now, delay }) if prev == value => {
-                if now - since + 1e-9 >= delay {
-                    SettleEffect::Ready(value)
-                } else {
-                    *self = Self::Waiting { value: prev, since };
-                    SettleEffect::WakeAt(since + delay)
-                }
-            }
-            (_, SettleEvent::Changed { value, now, delay }) => {
-                *self = Self::Waiting { value, since: now };
-                SettleEffect::WakeAt(now + delay)
-            }
-        }
-    }
-}
 
 /// What the window last wrote, and the change waiting to hold still.
 #[derive(Default)]
 pub struct Kept {
     written: Option<Value>,
-    candidate: Settle<Value>,
-    /// The toggled disclosures, oldest toggle first, for keeping the newest [`OPENED`].
+    candidate: Cell<WriteState>,
+    /// Oldest disclosure first. Update the order on disclosure changes, even before a write.
     order: Vec<String>,
+    opened: Vec<(String, bool)>,
+    observed: Observation,
+    /// Last settle wake timestamp armed via `tx.wake_at`, avoiding duplicate wakes per poll.
+    wake_armed: Cell<Option<f64>>,
+    /// Deferred `preview_place` call `(session_id, due_at)` armed after `places` settles.
+    preview_due: RefCell<Option<(String, f64)>>,
+}
+
+/// Versioned hosts only sample Recall for the shown detached session. Other hosts
+/// supply raw places so unchanged polls can still avoid rebuilding the JSON row.
+enum Observation {
+    Stamped {
+        versions: StructStamp,
+        shown: Option<Place>,
+        sampled_at: Cell<f64>,
+    },
+    Raw(Vec<Place>),
+}
+
+impl Default for Observation {
+    fn default() -> Self {
+        Self::Raw(Vec::new())
+    }
 }
 
 /// As the window is built: its sessions' places and opened rows from its rows, and the
@@ -125,19 +112,74 @@ pub fn restore_places(host: &mut dyn RestoreHost) {
         .filter_map(|d| Some((d[0].as_str()?.to_owned(), d[1].as_bool()?)))
         .collect();
     host.kept_places_mut().order = touched.iter().map(|(k, _)| k.clone()).collect();
-    host.restore_expanded(touched);
-    host.restore_places(places);
+    host.restore_expanded(touched.clone());
+    host.restore_places(places.clone());
     if let RestoreRoute::Session { id, .. } = host.route() {
         host.reopen_place(&id);
     }
-    host.kept_places_mut().written = Some(v);
+    let mut canonical = v;
+    if let Some(map) = canonical.get_mut("places").and_then(Value::as_object_mut) {
+        for p in map.values_mut() {
+            if let Some(arr) = p.as_array_mut()
+                && let Some(at) = arr.get(1).and_then(Value::as_f64)
+            {
+                arr[1] = json!(round_at(at as f32));
+            }
+        }
+    }
+    let kept = host.kept_places_mut();
+    kept.written = Some(canonical);
+    // Compare the first live observation with the data actually restored. Changes between
+    // boot and the first poll are still dirty; establishing a version stamp alone is not.
+    kept.opened = touched;
+    kept.observed = Observation::Raw(places);
+    kept.candidate.set(WriteState::Idle);
+    kept.wake_armed.set(None);
+    *kept.preview_due.borrow_mut() = None;
+}
+
+/// O(1) negative probe via `TranscriptIndex`: returns `true` only when `row` definitely names a
+/// hot transcript message ID absent from `t`, avoiding `timeline_has_row` / projection work while
+/// older pages are still loading. Never rejects rows that may live in a pending inbox (`u-`, `ui-`,
+/// `n-`) or key off tool-call IDs.
+fn transcript_definitely_lacks_row(t: &opencode_kit::model::Transcript, row: &str) -> bool {
+    let is_digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let missing = |mid: &str| t.hot_index_of(mid).is_none();
+    if let Some(id) = row
+        .strip_prefix("e-")
+        .or_else(|| row.strip_prefix("d-"))
+        .or_else(|| row.strip_prefix("td-"))
+    {
+        return missing(id);
+    }
+    if let Some(id) = row.strip_prefix("tail-") {
+        return !id.is_empty() && missing(id);
+    }
+    if let Some(rest) = row.strip_prefix("cmp-") {
+        return rest
+            .rsplit_once('-')
+            .is_some_and(|(id, piece)| matches!(piece, "quiet" | "start" | "end" | "error") && missing(id));
+    }
+    if let Some(rest) = row.strip_prefix("t-").or_else(|| row.strip_prefix("th-")) {
+        return rest
+            .rsplit_once('-')
+            .is_some_and(|(id, n)| is_digits(n) && missing(id) && missing(""));
+    }
+    false
 }
 
 /// Puts session `id`'s place back in this commit if its transcript has the place's row
 /// (`session_view::returning`); false while the row hasn't come.
 pub fn land_place(host: &mut dyn RestoreHost, id: &str, tx: &mut Tx) -> bool {
-    let Some(row) = host.place_due_row(id).map(str::to_owned) else { return false };
-    if !host.timeline_has_row(id, &row) {
+    let Some(row) = host.place_due_row(id) else {
+        return false;
+    };
+    if let Some(t) = host.transcript(id)
+        && transcript_definitely_lacks_row(t, row)
+    {
+        return false;
+    }
+    if !host.timeline_has_row(id, row) {
         return false;
     }
     host.land_place(id, tx);
@@ -153,82 +195,157 @@ pub fn poll_places(host: &mut dyn RestoreHost, now: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-fn poll_due(host: &mut dyn RestoreHost, now: f64, tx: &mut Tx) -> bool {
-    if let RestoreRoute::Session { id, .. } = host.route()
-        && host.place_due(&id)
-    {
-        // The place lands in the first commit whose transcript has its row; until then the
-        // timeline holds its loading look and older pages are read on up to it, and a row
-        // that never comes is given up (`session_view::returning`).
-        if land_place(host, &id, tx) {
-            return true;
-        }
-        if host.wait_place(&id, now) {
-            host.read_toward_place(&id, tx);
-            tx.wake_at(now + 0.25);
-            return false;
-        }
-        return true;
+/// Immediately writes any pending or live scroll/disclosure change to `rune.timeline` without
+/// waiting for [`SETTLE`] (no-op when unchanged). Called before `preview::poll_preview(host, true)`
+/// on window close and app quit so `rune.timeline` and `session_preview` match the same row.
+pub fn flush_places(host: &mut dyn RestoreHost) {
+    if !host.persists() || host.window_id().is_empty() {
+        return;
     }
-    false
+    refresh_opened(host);
+    let places = collect_places(host);
+    save_places(host, &places);
+    let stamp = host.places_stamp();
+    let now = host.clock();
+    record_places(host, stamp, places, now);
+    let kept = host.kept_places_mut();
+    kept.candidate.set(WriteState::Idle);
+    kept.wake_armed.set(None);
+    *kept.preview_due.borrow_mut() = None;
+}
+
+fn refresh_opened(host: &mut dyn RestoreHost) -> bool {
+    let touched = host.touched_expanded();
+    let opened = opened_rows(&mut host.kept_places_mut().order, touched);
+    if host.kept_places().opened == opened {
+        return false;
+    }
+    host.kept_places_mut().opened = opened;
+    true
+}
+
+/// Materialize the row only on settle or a synchronous flush barrier.
+fn save_places(host: &mut dyn RestoreHost, places: &[Place]) -> bool {
+    let kept = host.kept_places();
+    let value = build_places_value(places, &kept.opened);
+    if kept.written.as_ref() == Some(&value) {
+        return false;
+    }
+    let shown_changed = host.active_session_id().is_some_and(|id| {
+        kept.written.as_ref().and_then(|v| v["places"].get(id)) != value["places"].get(id)
+    });
+    if kept.written.is_some() || !places.is_empty() || !kept.opened.is_empty() {
+        crate::doc::save_window_key(host, KEY, &value);
+    }
+    host.kept_places_mut().written = Some(value);
+    shown_changed
+}
+
+fn record_places(
+    host: &mut dyn RestoreHost,
+    stamp: Option<StructStamp>,
+    places: Vec<Place>,
+    now: f64,
+) {
+    let observed = match stamp {
+        Some(versions) => {
+            let active = host.active_session_id();
+            let shown = places
+                .into_iter()
+                .find(|p| Some(p.session.as_str()) == active);
+            Observation::Stamped {
+                versions,
+                shown,
+                sampled_at: Cell::new(now),
+            }
+        }
+        None => Observation::Raw(places),
+    };
+    host.kept_places_mut().observed = observed;
+}
+
+fn observe(host: &mut dyn RestoreHost, now: f64, settle_due: bool) -> Change {
+    let stamp = host.places_stamp();
+    let kept = host.kept_places();
+    let (
+        Some(versions),
+        Observation::Stamped {
+            versions: previous,
+            shown: last,
+            sampled_at,
+        },
+    ) = (stamp, &kept.observed)
+    else {
+        let places = collect_places(host);
+        let moved = !matches!(&kept.observed, Observation::Raw(prev) if same_places(prev, &places));
+        if stamp.is_some() || moved {
+            record_places(host, stamp, places, now);
+        }
+        return if refresh_opened(host) || moved {
+            Change::Moved
+        } else {
+            Change::Stable
+        };
+    };
+
+    let structural = *previous != versions;
+    let (route, tabs, _, expanded, detached) = versions;
+    // Scroll frames provide samples; a quiet detached timeline has no sampling timer.
+    // Always check the live row before deciding whether a due write should trail again.
+    let sample_due =
+        detached && (settle_due || now + CLOCK_EPS >= sampled_at.get() + SAMPLE_INTERVAL);
+    if !structural && !sample_due {
+        return Change::Stable;
+    }
+    let shown = host
+        .active_session_id()
+        .filter(|_| detached)
+        .and_then(|id| host.timeline_places(&[id]).pop());
+    let moved = match (last.as_ref(), shown.as_ref()) {
+        (Some(a), Some(b)) => !same_place(a, b),
+        (None, None) => false,
+        _ => true,
+    };
+    if !structural && !moved {
+        sampled_at.set(now);
+        return Change::Stable;
+    }
+    let navigated = (previous.0, previous.1) != (route, tabs);
+    let expanded_changed = previous.3 != expanded;
+    let opened_changed = expanded_changed && refresh_opened(host);
+    host.kept_places_mut().observed = Observation::Stamped {
+        versions,
+        shown,
+        sampled_at: Cell::new(now),
+    };
+    if moved || navigated || opened_changed {
+        Change::Moved
+    } else {
+        Change::Structural
+    }
 }
 
 fn write_places(host: &mut dyn RestoreHost, now: f64, tx: &mut Tx) {
     if !host.persists() || host.window_id().is_empty() {
         return;
     }
-    let value = timeline_json(host);
-    // A window with nothing kept writes nothing until it has something.
-    let empty_unwritten = host.kept_places().written.is_none()
-        && value["places"].as_object().is_some_and(Map::is_empty)
-        && value["opened"].as_array().is_some_and(Vec::is_empty);
-    if empty_unwritten {
-        host.kept_places_mut().written = Some(value);
-        return;
-    }
-    if host.kept_places().written.as_ref() == Some(&value) {
-        if !host.kept_places().candidate.is_idle() {
-            host.kept_places_mut().candidate.step(SettleEvent::Matched);
+    let mut candidate = host.kept_places().candidate.get();
+    let change = observe(host, now, candidate.due(now));
+    let effect = candidate.step(change, now);
+    host.kept_places().candidate.set(candidate);
+    match effect {
+        SettleEffect::WakeAt(at) => arm_wake(&host.kept_places().wake_armed, tx, now, at),
+        SettleEffect::Ready(()) => {
+            let places = collect_places(host);
+            if save_places(host, &places)
+                && let Some(id) = host.active_session_id()
+            {
+                let due = now + (PREVIEW_DWELL - SETTLE);
+                *host.kept_places().preview_due.borrow_mut() = Some((id.to_owned(), due));
+            }
+            host.kept_places().wake_armed.set(None);
         }
-        return;
-    }
-    if let Some(at) = host.kept_places().candidate.wake_if(|v| *v == value, now, SETTLE) {
-        tx.wake_at(at);
-        return;
-    }
-    match host.kept_places_mut().candidate.step(SettleEvent::Changed { value, now, delay: SETTLE }) {
-        SettleEffect::Ready(value) => {
-            crate::doc::save_window_key(host, KEY, &value);
-            host.kept_places_mut().written = Some(value);
-            // The boot preview follows the place to its turn, so a launch after a crash
-            // draws it in its first frame too.
-            crate::preview::preview_place(host);
-        }
-        SettleEffect::WakeAt(at) => tx.wake_at(at),
         SettleEffect::None => {}
     }
-}
-
-/// The window's places (its tabs' sessions and the shown one, those not on their end) and
-/// its newest toggled rows.
-fn timeline_json(host: &mut dyn RestoreHost) -> Value {
-    let shown = host.route().session_id().map(str::to_owned);
-    let tab_ids = host.session_tab_ids();
-    let sessions: Vec<&str> = tab_ids.iter().map(String::as_str).chain(shown.as_deref()).collect();
-    let places: Map<String, Value> = host
-        .timeline_places(&sessions)
-        .into_iter()
-        .map(|p| (p.session, json!([p.row, p.at, p.far])))
-        .collect();
-    let touched: HashMap<String, bool> = host.touched_expanded().into_iter().collect();
-    let opened: Vec<Value> = {
-        let order = &mut host.kept_places_mut().order;
-        order.retain(|k| touched.contains_key(k));
-        let mut fresh: Vec<&String> = touched.keys().filter(|k| !order.contains(k)).collect();
-        fresh.sort();
-        order.extend(fresh.into_iter().cloned());
-        let from = order.len().saturating_sub(OPENED);
-        order[from..].iter().filter_map(|k| touched.get(k).map(|&v| json!([k, v]))).collect()
-    };
-    json!({ "places": places, "opened": opened })
+    poll_preview_due(host, now, tx);
 }
