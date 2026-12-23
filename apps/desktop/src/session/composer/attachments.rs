@@ -158,6 +158,7 @@ impl Feature<App> for ComposerInputFeature {
 
     fn register(&self, builder: &mut KernelBuilder<App>) {
         builder.register_slot(&SHIFT_HELD);
+        builder.register_slot(&ALT_HELD);
         crate::modes::register(builder);
         crate::draft_guard::register(builder);
         // The composer's commands, after the session's, as Desktop registers them (`composer/commands.tsx:111-161`,
