@@ -539,7 +539,6 @@ xml_escape() {
   printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'
 }
 ESC_NAME=$(xml_escape "$APP_NAME")
-ESC_PRODUCT=$(xml_escape "$PRODUCT_NAME")
 ESC_ID=$(xml_escape "$BUNDLE_ID")
 ESC_SCHEME=$(xml_escape "$URL_SCHEME")
 
@@ -551,7 +550,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleDisplayName</key><string>$ESC_NAME</string>
   <key>CFBundleIdentifier</key><string>$ESC_ID</string>
   <key>CFBundleExecutable</key><string>opencode-desktop</string>
-  <key>CFBundleIconFile</key><string>icon</string>$ICON_NAME_ENTRY
+  <key>CFBundleIconFile</key><string>icon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$OPENCODE_RUNE_VERSION</string>
   <key>CFBundleVersion</key><string>$BUILD</string>
