@@ -117,8 +117,6 @@ pub fn composer_in<S: ComposerHost>(s: &S, p: &Pal, scope: &str) -> El {
     });
     let key = if scope.is_empty() { Cow::Borrowed("composer") } else { Cow::Owned(format!("{scope}-composer")) };
     let face = s.composer_face(p);
-    // Track pointer hover explicitly rather than `.hover_group()` so prompt keyboard focus does
-    // not reveal the default effort button (`editor.css:87`).
     // A landmark F6 lands on (the prompt, or the request standing in its place).
     let box_el = col()
         .key(key)
@@ -129,13 +127,7 @@ pub fn composer_in<S: ComposerHost>(s: &S, p: &Pal, scope: &str) -> El {
         .max_w(crate::style::dock_w())
         .min_h(if docked && s.composer_shell_mode() { 44.0 } else { 88.0 })
         // `rounded-xl` (`editor.tsx:254`): the app's `--radius-xl` is 0.625rem (`theme.css:50`).
-        .corners([RADIUS; 4])
-        // Never call window-wide `tx.instant()` here: when a multi-line composer shrinks on
-        // submit out from under a still pointer, `on_hover_change(false)` would wipe scroll
-        // `Slack` and snap the in-flight `SLIDE` launch; `effort-slot` already sets `INSTANT`.
-        .on_hover_change(|s: &mut S, inside, _: &mut rune::Tx| {
-            s.composer_set_hovered(inside);
-        });
+        .corners([RADIUS; 4]);
     // A face with surfaces of its own keeps its shadows: no card under it and no clip over it.
     // Otherwise `--v2-elevation-raised` (`editor.tsx:248-251`): two drops, a 0.5 pt ring and
     // dark's lit top edge.

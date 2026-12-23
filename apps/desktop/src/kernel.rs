@@ -225,8 +225,6 @@ pub fn build() -> Kernel<App> {
     register_core_systems(&mut b);
     b.with_feature(&crate::diag_viewer::CaptureViewerFeature);
     b.with_feature(&crate::surfaces::automations::AutomationsFeature);
-    #[cfg(not(target_arch = "wasm32"))]
-    b.with_feature(&crate::surfaces::chat::ChatFeature);
     b.with_feature(&crate::surfaces::knowledge::KnowledgeFeature);
     b.with_feature(&crate::surfaces::skill_editor::SkillEditorFeature);
     b.with_feature(&crate::surfaces::model_playground::ModelPlaygroundFeature);

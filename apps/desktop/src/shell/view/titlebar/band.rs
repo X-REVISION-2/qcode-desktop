@@ -32,7 +32,7 @@ pub(in crate::shell::view) fn titlebar_band(
     let top = chrome_now.layout == TabLayout::Horizontal;
     let sidebar_open = *s.sidebar_open;
     let show_tabs_stamp = top || chrome_now.narrow || !sidebar_open;
-    let show_titlebar_items = top || chrome_now.narrow;
+    let show_titlebar_items = top || chrome_now.narrow || chrome_now.pinned_top;
     let include_pins = top
         && !chrome_now.narrow
         && (s.settings.navigation_prototype() || s.settings.new_navigation_enabled());
@@ -56,7 +56,7 @@ pub(in crate::shell::view) fn titlebar_band(
             show_tabs_stamp.then(|| tab_strip::open_tabs_sessions_stamp(s, include_pins)),
             show_titlebar_items.then(|| crate::plugin_host::titlebar_surfaces_version(s, top)),
             show_titlebar_items.then(|| crate::plugin_host::ui::tooltip::slot_version_any(s, &["titlebar:"])),
-            (!show_titlebar_items).then(crate::keymap::overrides::version),
+            crate::keymap::overrides::version(),
         ),
     );
     let bar = rune::region_with("titlebar", bar_inputs, || {
