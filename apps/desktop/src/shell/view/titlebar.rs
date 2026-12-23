@@ -87,7 +87,7 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
         .key("titlebar")
         .height(chrome.row_h)
         .top_padding(chrome.row_pad)
-        .leading_padding(leading_pad(top, chrome.caption_row, insets.leading, s.effective_zoom_for(cx.system_text_scale())))
+        .leading_padding(leading_pad(top || chrome.layout == TabLayout::Projects, chrome.caption_row, insets.leading, s.effective_zoom_for(cx.system_text_scale())))
         .fill(p.bg_deep)
         // Right to left the row runs from the caption buttons, which stay on the right
         // (`titlebar.tsx:192`), as the traffic lights stay on the left.
@@ -95,15 +95,6 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
     // Desktop's app menu is Windows' and Linux's (`windows-menu.tsx`); a browser has none.
     if !cfg!(any(target_os = "macos", target_arch = "wasm32")) {
         bar = bar.leading(crate::app_menu::button(s, p).motion(GLIDE));
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        bar = bar.leading(crate::surfaces::chat::switch(s, p));
-        if crate::surfaces::chat::active(s) {
-            let toggle = row().key("chat-sidebar-toggle").role("button").label_static("Toggle chat sidebar").size(28.0, 28.0).center().radius(4.0).hover(p.hover).on_press(crate::surfaces::chat::toggle_sidebar).child(icon(&ic::MENU, 16.0).color(p.icon));
-            if let Some(items) = crate::plugin_host::pinned_titlebar_items(s, p) { bar = bar.trailing(items); }
-        return Some(bar.leading(toggle).build(&crate::palette::kit(p)));
-        }
     }
     // A narrow window's row holds one trigger for the tabs' drawer, `px-2` (`titlebar.tsx:755`),
     // and the titlebar items' row 6 after it (`gap-1.5`).
@@ -121,7 +112,15 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
         }
         return Some(built.build(&crate::palette::kit(p)));
     }
+    // Keep the Projects switch in the same slot when switching back to top tabs.
+    if !cfg!(target_arch = "wasm32") && (top || chrome.layout == TabLayout::Projects) {
+        let target = if top { TabLayout::Projects } else { TabLayout::Horizontal };
+        bar = bar.leading(layout_button(p, target));
+    }
     if !top {
+        if chrome.pinned_top && let Some(items) = crate::plugin_host::pinned_titlebar_items(s, p) {
+            bar = bar.trailing(items);
+        }
         // Stationary titlebar toggle swaps immediately (`packages/app/src/shell/titlebar/titlebar.tsx:810`).
         let open = *s.sidebar_open;
         let toggle = if open {
@@ -143,7 +142,10 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
     // Consolidated navigation searches inline on Home (`titlebar.tsx`, #64668).
     let proto = s.settings.navigation_prototype();
     let search = (!proto).then(|| search_button(p));
-    let nav = row().key("titlebar-nav").gap(2.0).mr(-2.0).center_y().child(home_button(s, p)).children(search).child(automations_button(s, p)).children((!cfg!(target_arch = "wasm32")).then(|| knowledge_button(s, p)));
+    let nav = row().key("titlebar-nav").gap(2.0).mr(-2.0).center_y()
+        .child(home_button(s, p)).children(search).child(automations_button(s, p))
+        .children((!cfg!(target_arch = "wasm32")).then(|| knowledge_button(s, p)))
+        .child(settings_button(s, p));
     let pinned_bar = super::sidebar::pinned_area::horizontal(s, p);
     // Under Settings › Group tabs each project's or server's tabs stand together, the tabs with
     // no project after them (`grouped.horizontal()`, `titlebar.tsx:922`), a 16 × 1 divider
@@ -236,6 +238,15 @@ fn layout_button(p: &Pal, target: TabLayout) -> El {
     nav_button(p, "project-layout-toggle", label, icon(glyph, 16.0).color(p.icon_muted), false)
         .help(label)
         .on_press(move |s: &mut App, tx: &mut Tx| s.set_tab_layout(target, tx))
+}
+
+fn settings_button(s: &App, p: &Pal) -> El {
+    let label = t!("sidebar.settings");
+    let open = s.settings_open();
+    let glyph = icon(&ic::SETTINGS_GEAR, 16.0).color(if open { p.icon } else { p.icon_muted });
+    nav_button(p, "titlebar-settings", label, glyph, open)
+        .help(label).help_keys(crate::keymap::Bind::Settings.keycaps())
+        .on_press(|s: &mut App, tx: &mut Tx| s.toggle_settings(tx))
 }
 
 fn home_button(s: &App, p: &Pal) -> El {

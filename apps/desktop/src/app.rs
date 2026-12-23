@@ -485,8 +485,6 @@ impl App {
         self.composer_ext.pickers.prefs = model_prefs::load();
         self.composer_ext.pickers.presets_store = model_prefs::load_presets();
         crate::pickers::saved::restore(self);
-        #[cfg(not(target_arch = "wasm32"))]
-        if attended() && !is_settings { crate::surfaces::chat::restore(self); }
         if !is_settings {
             telemetry::startup("launch.restore_ui", || self.restore_ui(&doc, &server.base));
             if let Some(id) = explicit_session.as_deref().and_then(crate::switcher::parse_session_id) {

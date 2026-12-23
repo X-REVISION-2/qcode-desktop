@@ -372,7 +372,6 @@ fn composer_body_hash(s: &App, p: &Pal, pending_stamp: u64, chrome_stamp: u64) -
             badge_stamp,
             rune::Tracked::id(&s.composer_ext.pickers.catalog),
             rune::Tracked::version(&s.composer_ext.pickers.catalog),
-            s.composer_ext.pickers.composer_hovered,
             rune::Tracked::version(&s.popup),
         ),
     )

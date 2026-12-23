@@ -427,8 +427,7 @@ fn native_header(s: &App, p: &Pal, lights_end: f32, header_slots: Vec<El>) -> El
     rune::region_with("sidebar-header", inputs, || build_row(None))
 }
 
-/// Home, Search sessions and New session; Customize trades Home for Settings at the end;
-/// Consolidated lists New session, Sessions and Settings (`titlebar.tsx`, #64668).
+/// Keep Settings available in every sidebar layout (see `titlebar.tsx`, #64668).
 fn actions(s: &App, p: &Pal, home: bool, automations_open: bool, settings_open: bool, nav_proto: bool, proj_nav: bool) -> Vec<El> {
     let new = || action_row(p, "new", &ic::EDIT, t!("command.session.new"), crate::keymap::Bind::TabNew.keycaps(), false)
         .matched(super::titlebar::NAV_NEW).matched_crop().motion(GLIDE)
@@ -466,18 +465,17 @@ fn actions(s: &App, p: &Pal, home: bool, automations_open: bool, settings_open: 
         out.push(new());
         out.push(home_row());
         out.push(automations());
-        out.push(settings());
     } else if proj_nav {
         out.push(new());
         out.push(search());
         out.push(automations());
-        out.push(settings());
     } else {
         out.push(home_row());
         out.push(search());
         out.push(automations());
         out.push(new());
     }
+    out.push(settings());
     if !cfg!(target_arch = "wasm32") {
         let position = out.iter().position(|item| item.key_ref() == Some("vertical-tabs-automations")).map_or(out.len(), |i| i + 1);
         out.insert(position, action_row(p, "sidebar-knowledge-tab", &ic::BRANCH, t!("knowledge.title"), vec![], crate::surfaces::knowledge::active(s))

@@ -16,7 +16,7 @@ use super::super::*;
 use super::picker_trigger;
 
 /// Pre-resolved toolbar model/agent metadata shared across `trailing()`, `items()`,
-/// `fold_for_mic()`, and `items_inner()` within one composer build so `s.selection()`,
+/// `folds()`, and `items_inner()` within one composer build so `s.selection()`,
 /// `SharedModels::find_key`, and `narrow::text_w` shaping run once instead of twice.
 struct ToolbarModelMeta {
     selected: crate::pickers::Selection,
@@ -28,7 +28,6 @@ struct ToolbarModelMeta {
 }
 
 struct ToolbarMeasured {
-    default_effort: bool,
     agent: Option<String>,
     model_name: String,
     provider: Option<String>,
@@ -37,6 +36,7 @@ struct ToolbarMeasured {
     agent_w: Option<f32>,
     badge_w: f32,
     effort_w: Option<f32>,
+    speed_w: Option<f32>,
 }
 
 struct PendingToolbarMeta {
@@ -130,7 +130,6 @@ impl ToolbarModelMeta {
         let _ = (&*s.composer_ext.pickers.catalog, &*s.diag.knobs);
         self.measured.get_or_init(|| {
             let model = &self.selected.model;
-            let default_effort = model.variant.is_empty() || model.variant == "default";
             let effort_w = self.has_effort.then(|| {
                 let effort: Cow<'static, str> = if model::is_default_effort(&model.variant) {
                     Cow::Borrowed(t!("common.default"))
@@ -159,7 +158,6 @@ impl ToolbarModelMeta {
                 4.0 + 8.0 + narrow::text_w(b, session_view::pickers::view::TRIGGER_BADGE)
             });
             ToolbarMeasured {
-                default_effort,
                 agent,
                 model_name,
                 provider,
@@ -168,6 +166,7 @@ impl ToolbarModelMeta {
                 agent_w,
                 badge_w,
                 effort_w,
+                speed_w: (!self.presets && s.has_speeds()).then(|| s.current_speed()).flatten().map(|v| narrow::text_w(&v, UI)),
             }
         })
     }
@@ -197,7 +196,6 @@ pub(super) fn items(s: &App, p: &Pal, scope: &str, queues: bool) -> Vec<El> {
         opencode_i18n::locale().id(),
         session_view::style::dock_w().to_bits(),
         session_view::scroller::device_scale().to_bits(),
-        session_view::style::hover_none(),
         (s.narrow(), s.layout.narrow.sm()),
         crate::keymap::overrides::version(),
         crate::speech::listening(s),
@@ -242,7 +240,6 @@ pub(super) fn trailing(s: &App, p: &Pal, scope: &str) -> Vec<El> {
         opencode_i18n::locale().id(),
         session_view::style::dock_w().to_bits(),
         session_view::scroller::device_scale().to_bits(),
-        session_view::style::hover_none(),
         (s.narrow(), s.layout.narrow.sm()),
         crate::keymap::overrides::version(),
         crate::speech::listening(s),
@@ -294,13 +291,7 @@ fn items_inner(
     let model = &meta.selected.model;
     let has_mic = crate::dictation::toolbar(s, p).is_some();
     let dictating = crate::dictation::is_active(s);
-    let shell_w = shell_exit_w(s);
-    let fold_with = |effort_w: Option<f32>| {
-        folds(scope, shell_w, m.agent_w, m.model_w, m.badge_w, effort_w, has_mic, dictating)
-    };
-    let fold = fold_with(m.effort_w.filter(|_| !m.default_effort));
-    let effort_shows =
-        meta.has_effort && fold.effort && (!m.default_effort || fold_with(m.effort_w) == fold);
+    let fold = folds(s, scope, m, has_mic, dictating);
     let agent = m.agent.as_deref().and_then(|name| match fold.agent {
         Agent::Name => Some(picker_trigger(s, p, Kind::Agent, name, p.muted, fold.chevrons)),
         Agent::Icon => Some(agent_icon(s, p, name)),
@@ -325,14 +316,10 @@ fn items_inner(
             .shrink()
             .min_w(0.0),
         ));
-        if effort_shows {
-            out.push(hidden(session_view::pickers::view::effort_trigger(s, p, &model.variant, fold.chevrons)));
-        }
         if let Some(sp) = session_view::pickers::view::speed_trigger(s, p, fold.chevrons) {
             out.push(hidden(sp));
         }
     }
-    out.push(hidden(super::mode::trigger(s, p, false)));
     let actions = (!s.kernel.slots.get(&crate::add_menu::ADD_MENU).shell())
         .then(|| {
             // An open queued prompt's other delivery steers it, whether or not a turn runs
@@ -345,6 +332,10 @@ fn items_inner(
         })
         .flatten();
     out.push(spacer().key("room").h(28.0).min_w(0.0).justify_end().center_y().children(actions));
+    if meta.has_effort && fold.effort {
+        out.push(hidden(session_view::pickers::view::effort_trigger(s, p, &model.variant, fold.chevrons)));
+    }
+    out.push(hidden(super::mode::trigger(s, p, fold.chevrons)));
     out
 }
 
@@ -359,19 +350,12 @@ fn trailing_inner(s: &App, p: &Pal, scope: &str, meta: &ToolbarModelMeta) -> Vec
         out.push(crate::add_menu::exit_shell_button(p, s.layout.narrow.sm()).mr(12.0));
     }
     if let Some(m) = mic {
-        let show_mic = dictating || (!shell && fold_for_mic(s, scope, dictating, meta).mic);
+        let show_mic = dictating || (!shell && folds(s, scope, meta.measured(s), true, dictating).mic);
         if show_mic {
             out.push(m.mr(2.0).transition(rune::Transition::none()));
         }
     }
     out
-}
-
-fn fold_for_mic(s: &App, scope: &str, dictating: bool, meta: &ToolbarModelMeta) -> narrow::Toolbar {
-    let m = meta.measured(s);
-    let shell_w = shell_exit_w(s);
-    let eff = m.effort_w.filter(|_| !m.default_effort);
-    folds(scope, shell_w, m.agent_w, m.model_w, m.badge_w, eff, true, dictating)
 }
 
 fn shell_exit_w(s: &App) -> Option<f32> {
@@ -383,19 +367,9 @@ fn shell_exit_w(s: &App) -> Option<f32> {
 }
 
 /// How far the toolbar folds to fit the width the composer had at the last layout.
-#[allow(clippy::too_many_arguments)]
-fn folds(
-    scope: &str,
-    shell_w: Option<f32>,
-    agent_w: Option<f32>,
-    // The model's label's `[no_chevron, chevron]` widths (`model_label_w`).
-    model_w: [f32; 2],
-    badge_w: f32,
-    effort_w: Option<f32>,
-    mic: bool,
-    dictating: bool,
-) -> narrow::Toolbar {
-    let model_w = model_w.map(|w| w + badge_w);
+fn folds(s: &App, scope: &str, m: &ToolbarMeasured, mic: bool, dictating: bool) -> narrow::Toolbar {
+    let shell_w = shell_exit_w(s);
+    let model_w = m.model_w.map(|w| w + m.badge_w);
     // A ghost button: 11 in, then the chevron 4 after the label and 7 from the end, or 11.
     let chip = |text_w: f32, chevron: bool| 11.0 + text_w + if chevron { 27.0 } else { 11.0 };
     let need = |k: usize| {
@@ -413,14 +387,18 @@ fn folds(
         if mic && (t.mic || dictating) {
             push(28.0);
         }
-        match (agent_w, t.agent) {
+        push(super::mode::width(s, picker_chev));
+        if let Some(w) = m.speed_w {
+            push(chip(w, picker_chev));
+        }
+        match (m.agent_w, t.agent) {
             (Some(w), Agent::Name) => push(chip(w, picker_chev)),
             (Some(_), Agent::Icon) => push(28.0),
             _ => {}
         }
         let whole = chip(model_w[usize::from(picker_chev)], picker_chev);
         push(if t.model_whole { whole } else { whole.min(narrow::MODEL_FLOOR) });
-        if let Some(w) = effort_w.filter(|_| t.effort) {
+        if let Some(w) = m.effort_w.filter(|_| t.effort) {
             push(chip(w, picker_chev));
         }
         sum + 2.0 * (count - 1) as f32

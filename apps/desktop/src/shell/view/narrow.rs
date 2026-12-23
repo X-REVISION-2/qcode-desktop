@@ -42,14 +42,14 @@ pub(crate) enum Agent {
 impl Toolbar {
     pub(crate) const FOLDS: usize = 6;
 
-    /// The toolbar after `k` folds: chevrons, effort, the agent to an icon, the model's name
-    /// fading, the mic, then the agent's icon.
+    /// The toolbar after `k` folds: chevrons, the model's name fading, the agent
+    /// to an icon, effort, the mic, then the agent's icon.
     pub(crate) fn after(k: usize) -> Self {
         Toolbar {
             chevrons: k < 1,
-            effort: k < 2,
+            effort: k < 4,
             agent: match k { 0..=2 => Agent::Name, 3..=5 => Agent::Icon, _ => Agent::Gone },
-            model_whole: k < 4,
+            model_whole: k < 2,
             mic: k < 5,
         }
     }
