@@ -12,4 +12,6 @@ codesign --verify --strict "$source_contents/Frameworks/$library"
 mkdir -p "$contents/Frameworks" "$contents/Resources"
 cp "$source_contents/Frameworks/$library" "$contents/Frameworks/"
 ditto "$source_contents/Resources" "$contents/Resources"
+# Cargo uses its absolute output path as the library ID. Keep the bundle relocatable.
+install_name_tool -id "@rpath/$library" "$contents/Frameworks/$library"
 codesign --force --sign "${MAC_APP_SIGN:--}" "$contents/Frameworks/$library"
