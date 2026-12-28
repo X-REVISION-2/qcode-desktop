@@ -18,6 +18,7 @@
 #                                 from a branch with "thin-build" in its name builds release-thin)
 #   OPENCODE_RUNE_SYMBOLS        (folder for opencode-desktop.dSYM.zip; default: $RUNNER_TEMP/macos, else OUT)
 #   OPENCODE_RUNE_KEEP_SYMBOLS   (1 ships the exe with its symbol names and writes no dSYM)
+#   QCODE_CLI_BINARY             (local qcode CLI for a paired release)
 #   OPENCODE_RUNE_BUNDLE_CLI     (0 skips bundling Contents/Resources/opencode-cli + opencode-cli.version from npm;
 #                                 default 1, matching official Desktop)
 #   OPENCODE_RUNE_LAYERS         (1 ships part of the app's code as a library in Contents/Frameworks beside a
@@ -522,7 +523,14 @@ if [ "$LAYERS" = 1 ]; then
   fi
   echo "code libraries: ${#libraries[@]} beside an exe of $(stat -f %z "$APP/Contents/MacOS/opencode-desktop") bytes" >&2
 fi
-if [ "${OPENCODE_RUNE_BUNDLE_CLI:-1}" != "0" ]; then
+if [ -n "${QCODE_CLI_BINARY:-}" ]; then
+  [ "$("$QCODE_CLI_BINARY" --version)" = "qcode v$OPENCODE_RUNE_VERSION" ] || {
+    echo "Expected qcode v$OPENCODE_RUNE_VERSION in QCODE_CLI_BINARY" >&2
+    exit 1
+  }
+  cp "$QCODE_CLI_BINARY" "$APP/Contents/Resources/opencode-cli"
+  printf '%s\n' "$OPENCODE_RUNE_VERSION" > "$APP/Contents/Resources/opencode-cli.version"
+elif [ "${OPENCODE_RUNE_BUNDLE_CLI:-1}" != "0" ]; then
   cli_target=$([ "$target_triple" = "x86_64-apple-darwin" ] && echo darwin-x64 || echo darwin-arm64)
   bash "$ROOT/scripts/guardrails/run-js.sh" "$ROOT/scripts/fetch-cli.mjs" \
     --target "$cli_target" --dest "$APP/Contents/Resources" --channel "$OPENCODE_RUNE_BUILD_CHANNEL"
@@ -569,24 +577,21 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSRemovableVolumesUsageDescription</key><string>qcode Desktop uses files on removable volumes for projects you open and commands you run there.</string>
 </dict></plist>
 PLIST
-# Use the layered system icon and the older macOS icon that actool renders from it.
-# Older SDKs and explicit PR icon overrides use an .icns resource directly.
-sdk_version=$(xcrun --sdk macosx --show-sdk-version 2>/dev/null || true)
-sdk_major=${sdk_version%%.*}
-if [ -z "${OPENCODE_RUNE_ICON:-}" ] && [ "${sdk_major:-0}" -ge 26 ]; then
-  partial_plist="$APP/Contents/icon-partial.plist"
-  xcrun --sdk macosx actool "$ICON_DIR/QcodeIcon.icon" \
-    --compile "$APP/Contents/Resources" --output-partial-info-plist "$partial_plist" \
-    --app-icon QcodeIcon --platform macosx --target-device mac --minimum-deployment-target 13.0
-  icon_file=$(plutil -extract CFBundleIconFile raw "$partial_plist")
-  icon_name=$(plutil -extract CFBundleIconName raw "$partial_plist")
-  plutil -replace CFBundleIconFile -string "$icon_file" "$APP/Contents/Info.plist"
-  plutil -insert CFBundleIconName -string "$icon_name" "$APP/Contents/Info.plist"
-  rm "$partial_plist"
+# Ship the same layered and fallback artwork even on a Command Line Tools host.
+if [ -z "${OPENCODE_RUNE_ICON:-}" ]; then
+  cp "$ICON_DIR/macos/Assets.car" "$ICON_DIR/macos/QcodeIcon.icns" "$APP/Contents/Resources/"
+  plutil -replace CFBundleIconFile -string QcodeIcon "$APP/Contents/Info.plist"
+  plutil -insert CFBundleIconName -string QcodeIcon "$APP/Contents/Info.plist"
 else
   cp "$ICON_PATH" "$APP/Contents/Resources/icon.icns"
 fi
+if [ -n "${QCODE_CLI_BINARY:-}" ]; then
+  plutil -replace LSMinimumSystemVersion -string 15.0 "$APP/Contents/Info.plist"
+fi
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
+if [ "$target_triple" = aarch64-apple-darwin ]; then
+  "$ROOT/apps/desktop/scripts/editor-helper.sh" "$APP/Contents"
+fi
 codesign --force --sign - "$APP"
 if [ "$LAYERS" = 1 ] && [ "$cross" = "0" ]; then
   # The packaged exe finds its libraries in the bundle (the check above ran it where cargo built it).

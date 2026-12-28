@@ -24,17 +24,15 @@ Install the Rust toolchain specified by `rust-toolchain.toml` and the platform d
 cargo run -p opencode-desktop -- --live
 ```
 
-The app requires an OpenCode-compatible server. See the [upstream architecture](ARCHITECTURE.md) and [development guide](docs/fast-builds.md) for build details. This branch does not publish installers yet; upstream download links are for upstream builds.
+The app requires an OpenCode-compatible server. See the [upstream architecture](ARCHITECTURE.md) and [development guide](docs/fast-builds.md) for build details. Download the Apple Silicon disk image from [qcode Desktop releases](https://github.com/X-REVISION-2/qcode-desktop/releases). It includes the matching qcode CLI.
 
-## Chat and Agents
+## Editor on Apple Silicon
 
-Use **Chat** or **Agents** in the title bar (or the sidebar in side-tab layouts). Desktop remembers your last mode. Switching keeps both drafts in the window. Any agent work already running continues in the background.
+Choose **Editor** on the right of the title bar or press **⌥⌘A**. qcode Editor opens the current session or draft’s local project inside the same macOS window. Without a local folder it opens an existing workspace or an empty editor. Remote project paths stay on the server. Select **qcode** or use the same shortcut to return. The views crossfade as you switch, keeping files, terminals, drafts and running sessions open. Reduce Motion makes the switch immediate.
 
-**Chat** sends text directly to the selected model through the qcode server’s stateless generation API. Pick a configured model or leave **Server default** selected. Press Enter to send or Shift+Enter for a new line. Chat has no agent, project instructions, tools, or file attachments. Slash commands and @mentions are plain text. Replies appear when generation finishes.
+Desktop supplies the editor palette on each switch, including syntax colors. Select a theme other than Light Modern or Dark Modern in the editor to keep a separate palette. qcode Editor keeps its own settings, extensions and workspace trust decisions.
 
-**New chat** starts a separate conversation. Use **Search chats** to find messages, or reopen and delete conversations from **Chats**. History is stored on this device separately for each server. Each follow-up sends the prior turns in that chat to the selected model, including when you change models. Cloud history sync is off and no sync service is connected.
-
-**Agents** returns to the existing projects, tabs, and coding sessions. The composer modes and agent behavior settings below apply there.
+Run `apps/editor/build.sh` before starting Desktop from source, then restart Desktop after each editor rebuild. See [the editor build guide](apps/editor/README.md) for dependencies, branding and packaging. The standalone qcode-ide checkout is deprecated. Other platforms and builds without the editor omit the switcher.
 
 ## Agent behavior
 

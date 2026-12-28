@@ -17,6 +17,13 @@ use rune::{ChromeInsets, Color, Titlebar};
 
 use crate::layout_state::TabLayout;
 
+pub(super) fn editor_available() -> bool {
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    { crate::workspace::system::editor::available() }
+    #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+    { false }
+}
+
 /// The titlebar the window declares at launch (`App::titlebar`): Desktop's 44pt on Windows
 /// (`defaults.ts`'s `titlebarHeight`) and on Linux, where it is the row Rune's own frame puts the
 /// window's controls in and nothing under a native frame; the session header's 48pt line on macOS.
@@ -86,6 +93,7 @@ pub(crate) fn mac_titlebar(layout: TabLayout, zoom: f32, bottom: bool) -> Titleb
     match layout {
         TabLayout::Horizontal if bottom => Titlebar::new((TOP_ROW_H * zoom).round()).traffic_lights(14.0, 14.0),
         TabLayout::Horizontal | TabLayout::Projects => Titlebar::new((TOP_ROW_H * zoom).round()).traffic_lights(14.0, (22.0 * zoom - 7.0).round()),
+        TabLayout::Vertical | TabLayout::Inbox if editor_available() => mac_titlebar(TabLayout::Horizontal, zoom, false),
         TabLayout::Vertical | TabLayout::Inbox => Titlebar::new(TITLEBAR_H).traffic_lights((27.0 * zoom - 7.0).round(), (32.0 * zoom - 7.0).round()),
     }
 }
@@ -123,6 +131,8 @@ pub(crate) fn set_chrome(insets: ChromeInsets, zoom: f32, scale: f32, layout: Ta
     // Rune's own frame on Linux reports the titlebar's height, as Windows' does; a native frame
     // reports none.
     let caption_row = WINDOWS || (cfg!(target_os = "linux") && insets.height > 0.0);
+    // The editor switch shares the top row with pinned items in side-tab layouts.
+    let pinned_top = pinned_top || editor_available();
     let (row_h, row_pad) = match () {
         // Full screen hides the caption buttons, not the row.
         _ if caption_row => (titlebar_height(zoom) / zoom, 0.0),

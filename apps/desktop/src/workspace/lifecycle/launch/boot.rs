@@ -226,13 +226,10 @@ pub fn apply_app_icon() {
     });
     #[cfg(all(target_os = "macos", not(bundle_assets)))]
     {
-        let bundled = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.parent()?.join("Resources/icon.icns"))).is_some_and(|icon| icon.is_file());
+        let bundled = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.parent()?.join("Resources")))
+            .is_some_and(|dir| dir.join("QcodeIcon.icns").is_file() || dir.join("icon.icns").is_file());
         if !bundled {
-            let icon: &[u8] = if matches!(option_env!("OPENCODE_RUNE_BUILD_CHANNEL"), Some("stable")) {
-                include_bytes!("../../../../assets/icon-prod/icon.icns")
-            } else {
-                include_bytes!("../../../../assets/icon.icns")
-            };
+            let icon = include_bytes!("../../../../assets/macos/QcodeIcon.icns");
             rune::set_app_icon(icon).ok();
         }
     }

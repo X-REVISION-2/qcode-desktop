@@ -4,6 +4,8 @@ OpenCode (Rune) incorporates the third-party software, fonts, dictionaries, and 
 
 ---
 
+The Apple Silicon app also bundles [qcode Editor and its dependencies](apps/editor/NOTICES.md). See `Contents/Resources/Editor-Notices.md` and the license files in `Contents/Resources/app` in the installed application.
+
 ## 1. UI & Terminal Fonts (SIL OFL 1.1 / MIT)
 
 Standalone license files also ship alongside the font assets in `apps/desktop/assets/fonts/` (and `fonts/` in browser builds). The full SIL Open Font License, Version 1.1 text appears in [Section 2](#sil-open-font-license-version-11).

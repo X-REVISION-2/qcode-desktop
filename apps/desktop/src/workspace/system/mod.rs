@@ -3,6 +3,8 @@ pub mod bundle;
 pub mod crash_notice;
 pub mod deep_links;
 pub mod dirs;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub mod editor;
 pub mod errors;
 pub mod export_logs;
 #[cfg(windows)]

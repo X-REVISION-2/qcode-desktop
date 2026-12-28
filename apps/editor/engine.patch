@@ -1,0 +1,545 @@
+--- a/native/crates/app/build.rs
++++ b/native/crates/app/build.rs
+@@ -8,6 +8,9 @@
+ include!("../../vscode_src.rs");
+
+ fn main() {
++    println!("cargo::rerun-if-changed=src/host.o");
++    println!("cargo::rustc-link-arg={}", manifest_dir().join("src/host.o").display());
++    println!("cargo::rustc-link-lib=framework=QuartzCore");
+     let vscode = emit_vscode_src();
+     let src = vscode.join("src");
+     println!("cargo::rerun-if-changed={}", src.join("vs").display());
+@@ -31,7 +34,6 @@
+     std::fs::write(Path::new(&std::env::var("OUT_DIR").unwrap()).join("nls_index.tsv"), index).unwrap();
+     match std::env::var("CARGO_CFG_TARGET_OS").unwrap().as_str() {
+         "macos" => {
+-            embed_info_plist();
+             render_app_icons();
+         }
+         "windows" => embed_windows_resources(&vscode),
+@@ -63,43 +65,14 @@
+     embed_resource::compile(&path, embed_resource::NONE).manifest_optional().unwrap();
+ }
+
+-/// An unbundled executable takes CFBundleName from its `__TEXT,__info_plist` section: the app menu and the Dock
+-/// name the product instead of the executable.
+-fn embed_info_plist() {
+-    let product = manifest_dir().join("../../../port/product.json");
+-    println!("cargo::rerun-if-changed={}", product.display());
+-    let product: serde_json::Value = serde_json::from_slice(&std::fs::read(&product).unwrap()).unwrap();
+-    let plist = format!(
+-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict><key>CFBundleName</key><string>{}</string><key>CFBundleDisplayName</key><string>{}</string></dict></plist>\n",
+-        product["nameShort"].as_str().unwrap(),
+-        product["nameLong"].as_str().unwrap()
+-    );
+-    let path = Path::new(&std::env::var("OUT_DIR").unwrap()).join("Info.plist");
+-    std::fs::write(&path, plist).unwrap();
+-    println!("cargo::rustc-link-arg-bins=-Wl,-sectcreate,__TEXT,__info_plist,{}", path.display());
+-}
+-
+-/// port/AppIcon.icon, port/AppIconBars.icon and port/AppIconBarsCream.icon rendered by Icon Composer's ictool, light (`Default`) and `Dark`,
+-/// as `<icon>-<rendition>.png`: the Dock icons app_icon.rs sets. 412 px in a 512 px canvas, Apple's 824/1024 icon grid.
++// Desktop owns the Dock icon. The workbench uses the same logo for all appearances.
+ fn render_app_icons() {
+-    let developer = std::process::Command::new("xcode-select").arg("-p").output().expect("xcode-select runs (Xcode installed)");
+-    let developer = String::from_utf8(developer.stdout).unwrap();
+-    let ictool = Path::new(developer.trim()).parent().unwrap().join("Applications/Icon Composer.app/Contents/Executables/ictool");
++    let icon = manifest_dir().join("src/qcode.png");
++    println!("cargo::rerun-if-changed={}", icon.display());
+     let out = std::env::var("OUT_DIR").unwrap();
+     for name in ["AppIcon", "AppIconBars", "AppIconBarsCream"] {
+-        let icon = manifest_dir().join(format!("../../../port/{name}.icon"));
+-        println!("cargo::rerun-if-changed={}", icon.display());
+         for rendition in ["Default", "Dark"] {
+-            let png = Path::new(&out).join(format!("{name}-{rendition}.png"));
+-            let rendered = std::process::Command::new(&ictool)
+-                .arg(&icon)
+-                .args(["--export-image", "--platform", "macOS", "--rendition", rendition, "--width", "412", "--height", "412", "--scale", "1", "--output-file"])
+-                .arg(&png)
+-                .stdout(std::process::Stdio::null())
+-                .status()
+-                .expect("ictool runs (Xcode 26 or later)");
+-            let padded = std::process::Command::new("sips").args(["-p", "512", "512"]).arg(&png).stdout(std::process::Stdio::null()).status().unwrap();
+-            assert!(rendered.success() && padded.success(), "rendering {} ({rendition}) failed", icon.display());
++            std::fs::copy(&icon, Path::new(&out).join(format!("{name}-{rendition}.png"))).unwrap();
+         }
+     }
+ }
+--- a/native/crates/app/Cargo.toml
++++ b/native/crates/app/Cargo.toml
+@@ -1,11 +1,13 @@
+ [package]
++autobins = false
+ name = "app"
+ version = "0.1.0"
+ edition.workspace = true
+ license.workspace = true
+
+-[[bin]]
+-name = "rscode"
++[lib]
++name = "qcode_editor"
++crate-type = ["cdylib"]
+ path = "src/main.rs"
+
+ [lints]
+--- a/native/crates/app/src/workbench.rs
++++ b/native/crates/app/src/workbench.rs
+@@ -333,7 +333,7 @@
+ use config::workspace::Workspace;
+ use storage::Storage;
+
+-use gpui::{ClickEvent, Context, Div, DragMoveEvent, ExternalPaths, FocusHandle, FontFeatures, FontWeight, MouseButton, MouseDownEvent, MouseUpEvent, Rgba, Stateful, Task, Window, canvas, div, point, prelude::*, px, rgb, svg, transparent_black};
++use gpui::{ClickEvent, Context, Div, DragMoveEvent, ExternalPaths, FocusHandle, FontFeatures, FontWeight, MouseButton, MouseDownEvent, MouseUpEvent, Rgba, Stateful, Task, Window, canvas, div, point, prelude::*, px, svg, transparent_black};
+ use serde_json::Value;
+
+ use crate::commands::Commands;
+@@ -348,7 +348,7 @@
+ use crate::file_icons::{FileIconTheme, FolderIcon};
+ use crate::host_sync::HostSync;
+ use crate::languages::Languages;
+-use crate::theme::{ColorThemeEntry, Theme, ThemeKind};
++use crate::theme::{ColorThemeEntry, Theme};
+
+ /// commandCenterControl.ts's toolbar: the navigation buttons and the center.
+ const COMMAND_CENTER: &str = "title-command-center";
+@@ -1600,10 +1600,26 @@
+         self.color(if enabled { "commandCenter.foreground" } else { "disabledForeground" })
+     }
+
++    fn desktop_switch(&self, width: f32, cx: &mut Context<Self>) -> Div {
++        let segment = || div().flex().flex_none().items_center().justify_center().w(px(58.)).h(px(22.)).rounded(px(5.));
++        let hover = self.color("toolbar.hoverBackground");
++        div().flex().flex_none().ml(px(6.)).mt(px(-3.)).h(px(26.)).p(px(2.)).gap(px(2.))
++            .rounded(px(7.)).bg(self.color("input.background")).text_size(px(12.)).line_height(px(16.))
++            .child(segment().id("desktop-return").text_color(self.color("descriptionForeground"))
++                .hover(move |s| s.bg(hover)).child("qcode")
++                .child(self.action_hover("desktop-return", "Return to qcode (⌥⌘A)", HoverOptions::instant()))
++                .on_click(cx.listener(|_, _, _, _| crate::embedded::hide())))
++            .when(width >= 620., |bar| bar.child(segment().bg(self.color("toolbar.activeBackground"))
++                .text_color(self.color("foreground")).font_weight(gpui::FontWeight::MEDIUM).child("Editor")))
++    }
++
+     /// The window's title bar; an editor window's has its compact mode and always on top toggles in place of the
+     /// layout controls, and its border. A compact one has no command center and shows the editor actions.
+     /// NativeTitlebarPart.minimumHeight: DEFAULT_CUSTOM_TITLEBAR_HEIGHT with the command center, else macTitlebarSize.
+     fn title_bar_height(&self, compact: bool) -> f32 {
++        if !compact && crate::embedded::active() {
++            return 42.;
++        }
+         let command_center_visible = !compact && self.setting("window.commandCenter") != Value::Bool(false);
+         match (command_center_visible, is_tahoe_or_newer()) {
+             (true, _) => 35.,
+@@ -1705,6 +1721,12 @@
+                 title.child(title_bar_toolbar(command_center_bar, div().flex().items_center().min_w_0().children(items), cx)).child(div().w(px(6.)).flex_shrink_0())
+             }
+             false if native_title => title,
++            false if crate::embedded::active() => {
++                let title_text = self.window_title();
++                let label = if title_text.is_empty() { "qcode Editor".to_owned() } else { format!("{title_text}  ·  qcode Editor") };
++                title.gap(px(6.)).text_size(px(12.)).text_color(foreground).whitespace_nowrap().overflow_hidden()
++                    .child(gpui::img(self.app_logo.clone()).size(px(18.)).flex_none()).child(label)
++            }
+             false => title.text_size(px(12.)).text_color(foreground).debug_selector(|| "window-title".into()).child(self.window_title()),
+         });
+         // On macOS a right-click or a Cmd+click on the title shows the title's own menu (titlebarPart.ts).
+@@ -1848,6 +1870,7 @@
+             actions.push(title_item(actions_bar, "more", more, cx));
+         }
+         let right = div()
++            .when(!auxiliary && crate::embedded::active(), |bar| bar.flex_shrink_0().min_w(px(if viewport_width >= 620. { 246. } else { 184. })))
+             .flex_grow(1.)
+             .flex_basis(px(0.))
+             .pt(px(7.5 - lift))
+@@ -1863,7 +1886,8 @@
+                     .when(OS == Os::Windows, |actions| actions.occlude())
+                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                     .when(!compact, |actions| actions.children(self.update_title_bar_entry(update_bar, !auxiliary, cx)))
+-                    .child(title_bar_toolbar(actions_bar, div().flex().gap(px(4.)).children(actions), cx)),
++                    .child(title_bar_toolbar(actions_bar, div().flex().gap(px(4.)).children(actions), cx))
++                    .when(!auxiliary && crate::embedded::active(), |tools| tools.child(self.desktop_switch(viewport_width, cx))),
+             )
+             // With the window controls drawn, the toolbar ends at their three 46px buttons. A child, not padding: with the
+             // 0 flex basis a padding is the area's floor, so the right area would take that much more than the left and
+@@ -2519,16 +2543,12 @@
+         header_case(text, self.setting("workbench.experimental.modernUIUppercaseViewHeaders") == true, preserve_case)
+     }
+
+-    /// The letterpress of an empty group, `size` wide (256px, 200px in a part of several groups): the RSCode logo
+-    /// in place of upstream's, in the fill and opacity of upstream's letterpress-*.svg for the theme kind.
+     fn watermark(&self, size: f32) -> Div {
+-        let color = match self.theme.kind {
+-            ThemeKind::Dark => gpui::black().opacity(0.3),
+-            ThemeKind::Light => gpui::black().opacity(0.1),
+-            ThemeKind::HighContrastDark => rgb(0x3c3c3c).into(),
+-            ThemeKind::HighContrastLight => rgb(0xd9d9d9).into(),
+-        };
+-        div().child(svg().external_path(letterpress_path()).size(px(size)).text_color(color))
++        let width = size * 0.78;
++        div().flex().flex_col().items_center().gap(px(15.)).py(px(16.))
++            .child(gpui::img(self.app_logo.clone()).size(px(width * 0.36)))
++            .child(svg().data(crate::brand::WORDMARK.as_bytes()).w(px(width)).h(px(width / 4.))
++                .text_color(self.color("foreground")).opacity(0.70))
+     }
+
+     fn status_bar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+@@ -2735,17 +2755,6 @@
+     false
+ }
+
+-/// gpui draws svgs from paths: the letterpress (port/AppIcon.icon's cursor in one fill, its eyes cut out, cropped to the logo) is
+-/// written once to the temporary folder.
+-fn letterpress_path() -> String {
+-    static PATH: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+-        let path = std::env::temp_dir().join(format!("rscode-letterpress-{}.svg", std::process::id()));
+-        std::fs::write(&path, include_str!("workbench/letterpress.svg")).expect("the temporary folder is writable");
+-        path.to_string_lossy().into_owned()
+-    });
+-    PATH.clone()
+-}
+-
+ /// CSS `text-transform: capitalize`, which modernUI fontRamp.css puts in place of the part titles' and the call stack
+ /// session states' `uppercase`.
+ fn capitalize_words(text: &str) -> String {
+--- a/native/crates/app/src/main.rs
++++ b/native/crates/app/src/main.rs
+@@ -142,6 +142,9 @@
+ mod win32;
+ mod windows_state;
+ mod workbench;
++mod brand;
++mod embedded;
++mod desktop_profile;
+ mod workspace_trust;
+ #[cfg(target_os = "linux")]
+ mod x11;
+@@ -187,6 +190,7 @@
+ use theme::load_theme;
+ use workbench::Workbench;
+
++#[allow(dead_code)]
+ fn main() -> anyhow::Result<()> {
+     perf::mark("code/didStartMain");
+     let args: Vec<String> = std::env::args().collect();
+@@ -857,10 +861,13 @@
+     // desktop draws it under `native`).
+     let titlebar = TitlebarOptions { title: None, appears_transparent: true, traffic_light_position: Some(point(px(10.), px(10.))) };
+     let (display_id, window_bounds) = ui.and_then(|ui| windows_state::window_bounds(ui, cx)).map_or((None, default_bounds), |(display, bounds)| (Some(display), bounds));
++    let window_bounds = if embedded::active() {
++        WindowBounds::Windowed(Bounds::new(point(px(0.), px(0.)), size(px(1100.), px(750.))))
++    } else { window_bounds };
+     // window.ts `WindowMinimumSize`.
+     let window_min_size = Some(size(px(400.), px(270.)));
+     // KWin's ext-background-effect draws the blur under the theme's translucent colors.
+-    let options = WindowOptions { window_background: theme.window_background(), window_bounds: Some(window_bounds), display_id, titlebar: Some(titlebar), app_owns_titlebar_drag: true, window_min_size, app_id: crate::app_icon::window_app_id(), icon: crate::app_icon::window_icon(), focus: !minimized, window_decorations: *window_decorations, ..Default::default() };
++    let options = WindowOptions { window_background: theme.window_background(), window_bounds: Some(window_bounds), display_id, titlebar: Some(titlebar), app_owns_titlebar_drag: true, window_min_size, app_id: crate::app_icon::window_app_id(), icon: crate::app_icon::window_icon(), focus: !minimized && !embedded::active(), show: !embedded::active(), window_decorations: *window_decorations, ..Default::default() };
+     (options, minimized, simple_full_screen)
+ }
+
+--- a/native/crates/app/src/workbench/menubar.rs
++++ b/native/crates/app/src/workbench/menubar.rs
+@@ -197,6 +197,7 @@
+     /// `updateMenubar`: `menuUpdater` updates the menu 200 ms later. Every render asks, so a frame does not build the
+     /// menus again; the first menu, and the menu of a window come to the front, install at once.
+     pub(super) fn schedule_menubar_update(&mut self, window: &Window, cx: &mut Context<Self>) {
++        if crate::embedded::active() { return; }
+         if self.installed_menubar.is_none() {
+             return self.update_menubar(window, cx);
+         }
+--- a/native/crates/app/src/app_icon.rs
++++ b/native/crates/app/src/app_icon.rs
+@@ -108,6 +108,7 @@
+ /// Sets the Dock icon; `None` restores the bundle's.
+ #[cfg(all(not(test), target_os = "macos"))]
+ pub fn set(image: Option<&[u8]>) {
++        if crate::embedded::active() { return; }
+     use objc2::AllocAnyThread;
+     let mtm = objc2::MainThreadMarker::new().expect("the Dock icon is set on the main thread");
+     let image = image.map(|png| {
+--- a/native/crates/app/src/workbench/host.rs
++++ b/native/crates/app/src/workbench/host.rs
+@@ -501,7 +501,7 @@
+
+ /// windowsMainService.ts `findWindowOnWorkspaceOrFolder`: the window, other than `skip`, whose folder or
+ /// workspace file is `location`.
+-pub(super) fn window_on(location: &Path, skip: Option<gpui::AnyWindowHandle>, cx: &App) -> Option<WindowHandle<Workbench>> {
++pub(crate) fn window_on(location: &Path, skip: Option<gpui::AnyWindowHandle>, cx: &App) -> Option<WindowHandle<Workbench>> {
+     let mut windows = cx.windows().into_iter().filter(|handle| Some(*handle) != skip).filter_map(|handle| handle.downcast::<Workbench>());
+     windows.find(|handle| handle.read(cx).is_ok_and(|workbench| workbench.workspace_location().is_some_and(|open| same_location(&open, location))))
+ }
+--- a/native/crates/exthost/src/lib.rs
++++ b/native/crates/exthost/src/lib.rs
+@@ -155,11 +155,16 @@
+     paths
+ }
+
++pub static EMBEDDED_BUN: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
++
+ impl Runtime {
+     /// The bundled runtime, else the one on PATH. A macOS bundle ships bun in Contents/Resources: a Mach-O in
+     /// Contents/MacOS is registered by LaunchServices as a second GUI app of the bundle, which paints a second,
+     /// bouncing Dock icon for the extension host. Older bundles keep it beside rscode and are still accepted.
+     pub fn executable(self) -> PathBuf {
++        if let (Runtime::Bun, Some(path)) = (self, EMBEDDED_BUN.get()) {
++            return path.clone();
++        }
+         let name = match self {
+             Runtime::Bun => "bun",
+             Runtime::Node => "node",
+@@ -751,6 +756,9 @@
+             // Bun uploads crash reports to bun.report unless DO_NOT_TRACK is set; the port sends nothing.
+             .env("DO_NOT_TRACK", "1")
+             .envs(options.extra_env);
++        if EMBEDDED_BUN.get().is_some() {
++            command.env_remove("OPENCODE_SERVER_USERNAME").env_remove("OPENCODE_SERVER_PASSWORD");
++        }
+         hide_console(&mut command);
+         let result = Self::handshake(&mut command, &mut listener, options.inbox, init_data, &mut lifetime);
+         // The listener accepts exactly one connection. Remove its name even when spawn or the handshake failed.
+--- a/native/vendor/gpui-fast/crates/gpui_platform_macos/src/platform.rs
++++ b/native/vendor/gpui-fast/crates/gpui_platform_macos/src/platform.rs
+@@ -520,6 +520,11 @@
+     }
+
+     fn run(&self, on_finish_launching: Box<dyn FnOnce()>) {
++        // An embedded view shares the host's event loop and application delegate.
++        if NSApplication::sharedApplication(self.1).isRunning() {
++            on_finish_launching();
++            return;
++        }
+         let mut state = self.0.lock();
+         if state.headless {
+             drop(state);
+@@ -1137,6 +1142,7 @@
+     }
+
+     fn set_menus(&self, menus: Vec<Menu>, keymap: &Keymap) {
++        if !self.0.lock().application_created { return; }
+         unsafe {
+             let app: *mut AnyObject = msg_send![APP_CLASS, sharedApplication];
+             let mut state = self.0.lock();
+@@ -1154,6 +1160,7 @@
+     }
+
+     fn set_dock_menu(&self, menu: Vec<MenuItem>, keymap: &Keymap) {
++        if !self.0.lock().application_created { return; }
+         unsafe {
+             let app: *mut AnyObject = msg_send![APP_CLASS, sharedApplication];
+             let mut state = self.0.lock();
+--- a/native/vendor/gpui-fast/crates/gpui_platform_macos/src/window.rs
++++ b/native/vendor/gpui-fast/crates/gpui_platform_macos/src/window.rs
+@@ -857,6 +857,13 @@
+         })
+     }
+
++    pub(crate) fn view_window(&self) -> &NSWindow {
++        // SAFETY: AppKit attaches the retained view on the main thread. While
++        // detached, use GPUI's own backing window for geometry.
++        let window: *mut NSWindow = unsafe { msg_send![self.native_view.as_ptr(), window] };
++        unsafe { window.as_ref() }.unwrap_or_else(|| self.native_window())
++    }
++
+     fn native_window(&self) -> &NSWindow {
+         // SAFETY: `MacWindow::open` initializes this pointer with an `NSWindow` or `NSPanel` instance.
+         // Both types can be borrowed as `NSWindow`.
+@@ -904,7 +911,7 @@
+
+     pub(crate) fn start_display_link(&mut self) {
+         if !self
+-            .native_window()
++            .view_window()
+             .occlusionState()
+             .contains(NSWindowOcclusionState::Visible)
+         {
+@@ -1007,15 +1014,13 @@
+     }
+
+     pub(crate) fn content_size(&self) -> Size<Pixels> {
+-        let NSSize { width, height } = self
+-            .native_window()
+-            .contentView()
+-            .map_or_default(|view| view.frame().size);
++        // SAFETY: GPUI or the embedding host retains the view until close.
++        let NSSize { width, height } = unsafe { self.native_view.cast::<NSView>().as_ref() }.frame().size;
+         size(px(width as f32), px(height as f32))
+     }
+
+     pub(crate) fn scale_factor(&self) -> f32 {
+-        get_scale_factor(self.native_window)
++        get_scale_factor(self.view_window() as *const _ as *mut AnyObject)
+     }
+
+     fn window_bounds(&self) -> WindowBounds {
+@@ -1827,7 +1832,7 @@
+         let position = self
+             .0
+             .lock()
+-            .native_window()
++            .view_window()
+             .mouseLocationOutsideOfEventStream();
+         convert_mouse_position(position, self.content_size().height)
+     }
+@@ -1929,6 +1934,7 @@
+
+     fn activate(&self) {
+         let lock = self.0.lock();
++        if !std::ptr::eq(lock.view_window(), lock.native_window()) { return; }
+         let window = lock.native_window;
+         let view = lock.native_view.as_ptr();
+         let closed = lock.closed.clone();
+@@ -1964,7 +1970,7 @@
+     }
+
+     fn is_active(&self) -> bool {
+-        self.0.lock().native_window().isKeyWindow()
++        self.0.lock().view_window().isKeyWindow()
+     }
+
+     fn visibility(&self) -> WindowVisibility {
+@@ -3378,7 +3384,7 @@
+
+ fn visibility(state: &MacWindowState) -> WindowVisibility {
+     let is_visible = state
+-        .native_window()
++        .view_window()
+         .occlusionState()
+         .contains(NSWindowOcclusionState::Visible);
+     if is_visible {
+@@ -3610,7 +3616,7 @@
+     let signal_at = PlatformFrameSignal::capture(gpui_scheduler::Instant::now);
+     let window_state = unsafe { get_window_state(this) };
+     let lock = window_state.lock();
+-    let is_active = lock.native_window().isKeyWindow();
++    let is_active = lock.view_window().isKeyWindow();
+
+     // AppKit also unhides the cursor on activation changes, so mirror that here.
+     lock.cursor_visible.store(true, Ordering::Relaxed);
+--- a/native/Cargo.toml
++++ b/native/Cargo.toml
+@@ -53,6 +53,7 @@
+ # onig 6.5.3 with a search or match error read as no match, where the crate panics (vendor/README.md).
+ # khronos-egl 6.0.0 with a failed call that sets no EGL error read as an error, where the crate panics (vendor/README.md).
+ [patch.crates-io]
++accesskit_macos = { path = "../../accesskit_macos-0.27.3" }
+ khronos-egl = { path = "vendor/khronos-egl" }
+ notify = { path = "vendor/notify" }
+ onig = { path = "vendor/onig" }
+--- a/native/Cargo.lock
++++ b/native/Cargo.lock
+@@ -39,8 +39,6 @@
+ [[package]]
+ name = "accesskit_macos"
+ version = "0.27.3"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "1b39619ee890fc2143aea1eb3463c27a7bbf345c8d26d3e95ccb7493f1fa70e8"
+ dependencies = [
+  "accesskit",
+  "accesskit_consumer",
+--- a/native/crates/app/src/workbench/trusted_publishers.rs
++++ b/native/crates/app/src/workbench/trusted_publishers.rs
+@@ -395,7 +395,7 @@
+             [
+                 "The extension [Deutsch Language Pack](https://open-vsx.org/extension/MS-CEINTL/pack) is published by MS\\-CEINTL. This is the first extension you're installing from this publisher.",
+                 "$(unverified)&nbsp;MS\\-CEINTL is [**not** verified](https://aka.ms/vscode-verify-publisher).",
+-                "RSCode has no control over the behavior of third-party extensions, including how they manage your personal data. Proceed only if you trust the publisher.",
++                "qcode Editor has no control over the behavior of third-party extensions, including how they manage your personal data. Proceed only if you trust the publisher.",
+             ]
+         );
+     }
+--- a/native/crates/app/src/workbench/workspace_recommendations.rs
++++ b/native/crates/app/src/workbench/workspace_recommendations.rs
+@@ -121,7 +121,7 @@
+                 continue;
+             }
+             let Some(key) = recommendations::pending_product_tip(&self.profile_storage.lock().unwrap(), &source, &id) else { continue };
+-            let mut notification = Notification::new(Severity::Info, format!("RSCode recommends the '{id}' extension from '{source}'."));
++            let mut notification = Notification::new(Severity::Info, format!("qcode Editor recommends the '{id}' extension from '{source}'."));
+             notification.sticky = true;
+             notification.primary = vec![Action {
+                 id: "workbench.notification.choice.0".into(),
+--- a/native/crates/app/src/workbench/extension_editor.rs
++++ b/native/crates/app/src/workbench/extension_editor.rs
+@@ -919,7 +919,7 @@
+         (None, Some(local)) => exthost::zed_manifest::left_out_parts(&exthost::zed_manifest::provides(&local.description[exthost::zed_manifest::MANIFEST_KEY])),
+         (None, None) => Vec::new(),
+     };
+-    (!parts.is_empty()).then(|| format!("Not available in RSCode: {}", parts.join(", ")))
++    (!parts.is_empty()).then(|| format!("Not available in qcode Editor: {}", parts.join(", ")))
+ }
+
+ #[cfg(test)]
+--- a/native/vendor/gpui-fast/crates/gpui_platform_macos/src/fast/composition.rs
++++ b/native/vendor/gpui-fast/crates/gpui_platform_macos/src/fast/composition.rs
+@@ -679,7 +679,7 @@
+         if state.simple_fullscreen_state.is_some() {
+             return;
+         }
+-        state.native_window
++        state.view_window() as *const _ as Id
+     };
+     clear_pointer_capture(state);
+     unsafe {
+--- a/native/crates/app/src/workbench/backup_tracker.rs
++++ b/native/crates/app/src/workbench/backup_tracker.rs
+@@ -471,7 +471,7 @@
+     }
+
+     /// `backupBeforeShutdown`: every modified editor backed up now, pending timers cancelled; false when one failed.
+-    pub(super) fn backup_before_shutdown(&mut self) -> bool {
++    pub(crate) fn backup_before_shutdown(&mut self) -> bool {
+         self.lifecycle.backups.pending.clear();
+         let Some(home) = self.lifecycle.backups.home.as_deref() else { return true };
+         let mut all = true;
+--- a/native/crates/app/src/workbench/lifecycle.rs
++++ b/native/crates/app/src/workbench/lifecycle.rs
+@@ -99,6 +99,7 @@
+     }
+
+     fn close_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
++        if crate::embedded::active() { crate::embedded::hide(); return; }
+         self.shutdown(ShutdownReason::Close, window, cx, |workbench, window, cx| {
+             if cx.windows().into_iter().filter(|handle| handle.downcast::<Workbench>().is_some()).count() == 1 {
+                 let state = workbench.window_state(window, cx);
+@@ -210,6 +211,7 @@
+ /// lifecycleMainService.ts `quit`: every window's `onBeforeShutdown` for quit in turn; the app quits unless one vetoes.
+ /// True when the app quits.
+ pub(super) async fn quit_all_windows(cx: &mut AsyncWindowContext) -> bool {
++    if crate::embedded::active() { crate::embedded::hide(); return false; }
+     let windows = cx.update(|_, cx| {
+         let mut windows: Vec<WindowHandle<Workbench>> = cx.windows().into_iter().filter_map(|handle| handle.downcast::<Workbench>()).collect();
+         windows.sort_by_key(|handle| handle.window_id().as_u64());
+--- a/native/vendor/gpui-fast/crates/gpui_platform_macos/src/window/native_views.rs
++++ b/native/vendor/gpui-fast/crates/gpui_platform_macos/src/window/native_views.rs
+@@ -1376,7 +1376,7 @@
+ /// Whether assistive technology should treat the GPUI view as focused, which
+ /// it isn't while a native view has keyboard input.
+ pub(super) fn gpui_view_is_focused(state: &MacWindowState) -> bool {
+-    let native_window = state.native_window();
++    let native_window = state.view_window();
+     if !native_window.isKeyWindow() {
+         return false;
+     }
+--- a/native/crates/app/src/terminal/pty.rs
++++ b/native/crates/app/src/terminal/pty.rs
+@@ -52,6 +52,9 @@
+         let mut command = Command::new(executable);
+         // node-pty unixTerminal.ts sets PWD, so the shell shows the path as given, not the resolved /private/var one.
+         command.args(args).env_clear().envs(env).env("PWD", cwd).current_dir(cwd);
++        if crate::embedded::active() {
++            command.env_remove("OPENCODE_SERVER_USERNAME").env_remove("OPENCODE_SERVER_PASSWORD");
++        }
+         command.stdin(Stdio::from(slave.try_clone()?)).stdout(Stdio::from(slave.try_clone()?)).stderr(Stdio::from(slave));
+         // SAFETY: the closure runs between fork and exec and only makes async-signal-safe calls (setsid, ioctl, close, signal).
+         unsafe {
+--- a/native/crates/app/src/workbench/editor_view.rs
++++ b/native/crates/app/src/workbench/editor_view.rs
+@@ -1145,7 +1145,7 @@
+         }
+         // releaseNotesEditor.ts opens its webview with `Codicon.vscode`; the port draws its own logo (port/notes.md, Branding).
+         if self.is_release_notes(&document.path) {
+-            return Some(div().flex().items_center().h(px(line_height)).child(gpui::svg().external_path(super::letterpress_path()).size(px(16.)).text_color(foreground)));
++            return Some(div().flex().items_center().h(px(line_height)).child(gpui::img(self.app_logo.clone()).size(px(16.))));
+         }
+         if document.scheme == TERMINAL_EDITOR_SCHEME {
+             return self.terminal_editor_icon(editor, line_height, foreground);

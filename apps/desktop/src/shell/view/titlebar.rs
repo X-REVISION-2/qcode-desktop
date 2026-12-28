@@ -105,6 +105,9 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
         if let Some(items) = items {
             built = built.trailing(items);
         }
+        if !chrome.bottom {
+            built = with_editor(built, p, true);
+        }
         // Along the foot, its controls sit in the row's top 36, 8 clear of the window's edge.
         if chrome.bottom {
             let row = built.key("titlebar-foot").height(chrome.row_h - 8.0).top_padding(0.0).build(&crate::palette::kit(p));
@@ -136,7 +139,7 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
         } else {
             toggle_button(s, p, false, false)
         };
-        return Some(bar.leading(toggle).build(&crate::palette::kit(p)));
+        return Some(with_editor(bar.leading(toggle), p, false).build(&crate::palette::kit(p)));
     }
     // `-me-0.5`: the first tab's avatar 10 from Search, past the row's gap and the tab's own inset (#63108).
     // Consolidated navigation searches inline on Home (`titlebar.tsx`, #64668).
@@ -187,7 +190,34 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
         };
         bar = bar.trailing(items);
     }
-    Some(bar.tabs(strip).build(&crate::palette::kit(p)))
+    Some(with_editor(bar.tabs(strip), p, false).build(&crate::palette::kit(p)))
+}
+
+// qcode extension to packages/app/src/shell/titlebar/titlebar.tsx. Keep the
+// switch on the physical right, after plugin items and clear of native controls.
+fn with_editor(bar: WindowTitlebar, p: &Pal, compact: bool) -> WindowTitlebar {
+    let Some(group) = editor_switch(p, compact) else { return bar };
+    match ui_direction() {
+        rune::Direction::Rtl => bar.leading(group),
+        _ => bar.trailing(group),
+    }
+}
+
+pub(super) fn editor_switch(p: &Pal, compact: bool) -> Option<El> {
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    if editor_available() {
+        let segment = || row().size(58.0, 22.0).radius(5.0).center();
+        let active = segment().fill(p.row_active).child(text("qcode").font(UI_MED).color(p.text));
+        let editor = segment().key("open-editor").role("button").label_static("Open Editor")
+            .focus_inset(p).hover(p.hover).press(p.pressed).preserve_focus_on_press(true)
+            .help("Open Editor").on_press(crate::workspace::system::editor::open)
+            .child(text("Editor").font(UI_SMALL).color(p.muted));
+        return Some(row().key("workspace-switch").dir(rune::Direction::Ltr).no_window_drag()
+            .h(26.0).pl(2.0).pr(2.0).center_y().gap(2.0).radius(7.0).fill(p.layer1)
+            .children((!compact).then_some(active)).child(editor));
+    }
+    let _ = (p, compact);
+    None
 }
 
 /// Points before the row's first control: `ps-3.5` on Windows, `ps-[sidebar-inset - 2]` beside

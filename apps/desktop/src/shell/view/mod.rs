@@ -121,7 +121,8 @@ pub fn app(s: &App, cx: &mut Cx<App>) -> El {
     s.bump_view_runs();
     s.set_active_renderer(cx.renderer_kind());
     s.set_render_tier(cx.render_tier());
-    rune::Tracked::untracked(&s.plugins).shared.images.borrow().sync_frame(s.view_runs());
+    let plugins = rune::Tracked::untracked(&s.plugins);
+    plugins.shared.images.borrow().sync_frame(s.view_runs());
     let a11y_active = cx.a11y_active();
     if let Some(term) = s.kernel.slots.try_untracked(&crate::terminal::TERMINAL) {
         term.a11y_active.set(a11y_active);
@@ -139,6 +140,9 @@ pub fn app(s: &App, cx: &mut Cx<App>) -> El {
     let reduced = s.effective_reduced_motion(system_reduced);
     crate::appearance::note_reduced_motion(reduced);
     let p = &sync_window_palette(s, cx);
+    // Native commands need the resolved window scheme even when no plugin
+    // surface has rendered since launch or the last system appearance change.
+    plugins.dark.set(p.dark);
     session_view::knobs::sync_tables(&s.diag.knobs);
     // Pages draw in the app's scheme and negotiate software OSR when the window settled on CPU/software.
     let browser_host = &rune::Tracked::untracked(&s.workspace_panes.browser).host;
@@ -657,6 +661,10 @@ fn shell(s: &App, cx: &mut Cx<App>, zoom: f32) -> El {
         })
         // The titlebar row before the page, as in Desktop's DOM, so Tab reaches it first.
         .children(band)
+        .children(if chrome().bottom {
+            titlebar::editor_switch(p, true).map(|group| group.unmirrored()
+                .pin(None, Some(9.0), Some(chrome().caption_w + 12.0), None))
+        } else { None })
         .child(el().key("window-main").grow(1.0).shrink().min_w(0.0).h_full().child(root))
         .children(right.elements);
     // One unconditional shape whether `window.right` / `window.bottom` hold anything or not: a

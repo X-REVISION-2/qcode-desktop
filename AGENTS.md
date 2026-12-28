@@ -1,4 +1,19 @@
-# OpenCode (Rune) (`opencode-rune`)
+# qcode Desktop
+
+This checkout is the native qcode fork. Start with the [qcode README](README.md) for qcode, Editor, agent behavior and composer modes. Preserve those fork-specific behaviors when using upstream as a reference. Keep compatible Rust crate names and server identifiers.
+
+Run from this directory. For a local preview use `cargo run -p opencode-desktop -- --fixture apps/desktop/assets/fixture.json`. Use `--live` for server integration. The sibling monorepo's `packages/desktop` is a separate Rune workspace.
+
+In a paired workspace, consult `../PRODUCT.md` and `../DESIGN.md` when present. For local design sources see [styles](crates/opencode-ui/src/style.rs), [palette](crates/opencode-ui/src/palette.rs) and [wordmark](crates/opencode-ui/src/qcode_wordmark.rs).
+
+## qcode Editor and releases
+
+- Maintain the native editor in [apps/editor](apps/editor/README.md). qcode-ide is deprecated. Edit the patch and host sources here, never the generated engine in target. Keep upstream attribution and hashes with any dependency update.
+- Rune owns the macOS window. See [the loader](apps/desktop/src/workspace/system/editor.rs) and [title bar](apps/desktop/src/shell/view/titlebar.rs). Keep the switch on the right. Verify local project routing, keyboard focus, unsaved edits and Reduce Motion in both directions.
+- Run `apps/editor/build.sh` before launching an editor preview on Apple Silicon. Restart Desktop after rebuilding. Keep the [macOS exports](apps/desktop/assets/macos) in sync with QcodeIcon.icon and reuse [shared geometry](crates/opencode-ui/src/qcode_wordmark/geometry.rs).
+- For paired releases, match the Desktop manifest and lockfile to the CLI version, build the CLI first and run `apps/desktop/scripts/release-qcode.sh`. Verify the staged app and disk image before publishing. Keep CLI packages in the qcode repository.
+
+## Upstream OpenCode (Rune) (`opencode-rune`)
 
 `anomalyco/opencode-rune` houses **OpenCode (Rune)** (`apps/desktop`, `apps/web`, `apps/installer`) and the shared Rust crates (`crates/*`) that any Rune app can embed by git dependency.
 

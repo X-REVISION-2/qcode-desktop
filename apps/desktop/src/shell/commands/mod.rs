@@ -328,6 +328,11 @@ pub fn register_shell_commands(b: &mut KernelBuilder<App>) {
             .bind_id(Bind::Sidebar.id())
             .when(has_sidebar),
     );
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    if crate::workspace::system::editor::available() {
+        b.add_command(CommandEntry::<App>::new("qcode.editor", "Open Editor", order::QCODE_EDITOR, crate::workspace::system::editor::open)
+            .keybind("mod+alt+a"));
+    }
     b.add_command(CommandEntry::<App>::new("qcode.focus-mode", "Toggle focus mode", order::QCODE_FOCUS_MODE, |s, tx| s.toggle_focus_mode(tx)).hidden());
     b.add_command(
         CommandEntry::<App>::from_key("config.reload", opencode_i18n::key!("command.config.reload"), order::RELOAD, reload)
