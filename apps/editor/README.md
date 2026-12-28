@@ -13,6 +13,8 @@ cargo run -p opencode-desktop -- --fixture apps/desktop/assets/fixture.json
 
 The first build downloads pinned RSCode, VS Code and Zig sources or tools. It verifies the upstream archive and app signature before extracting the extension host and resources. [engine.patch](engine.patch) applies to the pinned native source. Change the tracked patch or files under src, rebuild and restart Desktop. Generated files in target/editor-cache and target/editor are local build output. See [notices](NOTICES.md) before changing these dependencies.
 
+Both renderers use [the same switcher dimensions](../desktop/src/shell/view/switcher.rs), Desktop zoom and Inter. Reserve the switcher’s space in each toolbar and keep its position fixed during the crossfade.
+
 Use **Editor** at the right of the title bar or **⌥⌘A**. Check opening a local folder, editing a file, returning to the session, and switching back with the same selection and unsaved buffer. Check the empty editor and a theme with a different background, including with Reduce Motion enabled.
 
 ## Branding

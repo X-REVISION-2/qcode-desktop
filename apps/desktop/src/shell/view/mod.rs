@@ -41,6 +41,7 @@ pub(crate) mod sidebar;
 pub(crate) mod splash;
 pub(crate) mod tab_strip;
 pub(crate) mod tab_preview;
+mod switcher;
 mod titlebar;
 mod window_slots;
 
@@ -661,10 +662,8 @@ fn shell(s: &App, cx: &mut Cx<App>, zoom: f32) -> El {
         })
         // The titlebar row before the page, as in Desktop's DOM, so Tab reaches it first.
         .children(band)
-        .children(if chrome().bottom {
-            titlebar::editor_switch(p, true).map(|group| group.unmirrored()
-                .pin(None, Some(9.0), Some(chrome().caption_w + 12.0), None))
-        } else { None })
+        .children(titlebar::editor_switch(p).map(|group| group.unmirrored()
+            .pin(None, Some(switcher::TOP), Some(chrome().caption_w + switcher::RIGHT), None)))
         .child(el().key("window-main").grow(1.0).shrink().min_w(0.0).h_full().child(root))
         .children(right.elements);
     // One unconditional shape whether `window.right` / `window.bottom` hold anything or not: a

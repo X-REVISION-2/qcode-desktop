@@ -7,6 +7,7 @@ use std::{
 };
 
 thread_local! {
+    static SWITCH: std::cell::Cell<(f32, f32)> = const { std::cell::Cell::new((1.0, 0.0)) };
     static APP: OnceCell<gpui::ApplicationHandle> = const { OnceCell::new() };
 }
 static EMBEDDED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
@@ -14,6 +15,10 @@ static EMBEDDED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
 unsafe extern "C" {
     fn qcode_mount(view: *mut c_void, reduced: bool) -> bool;
     fn qcode_hide();
+}
+
+pub fn switch_metrics() -> (f32, f32) {
+    SWITCH.get()
 }
 
 pub fn active() -> bool {
@@ -51,6 +56,10 @@ fn show(request: serde_json::Value) -> anyhow::Result<()> {
     let home = home_dir().ok_or_else(|| anyhow::anyhow!("Missing home directory"))?;
     let data = home.join("Library/Application Support/qcode-editor");
     desktop_profile::desktop(&data, &request["palette"])?;
+    SWITCH.set((
+        request["zoom"].as_f64().unwrap_or(1.0) as f32,
+        request["caption"].as_f64().unwrap_or(0.0) as f32,
+    ));
     let view = APP.with(|cell| -> anyhow::Result<_> {
         if cell.get().is_none() {
             let _ = EMBEDDED.set(());
@@ -129,6 +138,9 @@ fn start(resources: &Path, data: &Path, home: &Path) -> anyhow::Result<gpui::App
         shared_storage,
     };
     Ok(application().run_embedded(move |cx| {
+        let _ = cx.text_system().add_fonts(vec![std::borrow::Cow::Borrowed(
+            include_bytes!("InterVariable.ttf").as_slice(),
+        )]);
         cx.set_global(user_data_profile::UserDataProfilesService::load(
             &app.user_data,
             &app.user_extensions_folder,

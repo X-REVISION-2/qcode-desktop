@@ -60,6 +60,8 @@ pub(crate) fn open(s: &mut App, _: &mut Tx) {
     let request = json!({
         "resources": editor.resources,
         "folder": folder,
+        "zoom": s.effective_zoom(),
+        "caption": crate::view::chrome().caption_w,
         "palette": palette(&crate::palette::pal(s.plugins.dark.get())),
         "reduced": *s.appearance_state.reduced_motion,
     });

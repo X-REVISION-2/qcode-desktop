@@ -30,14 +30,7 @@ static void animate(BOOL entering) {
     mode = entering ? Entering : Leaving;
     NSTimeInterval duration = reduced || NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion ? 0 : 0.21;
     CAMediaTimingFunction *curve = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
-    if (duration > 0) {
-        CABasicAnimation *slide = [CABasicAnimation animationWithKeyPath:@"transform.translation.x"];
-        slide.fromValue = entering ? @12 : @0;
-        slide.toValue = entering ? @0 : @12;
-        slide.duration = duration;
-        slide.timingFunction = curve;
-        [view.layer addAnimation:slide forKey:@"qcode.switch"];
-    }
+    // Crossfade in place so the two title bars share a stationary switch.
     [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
         context.duration = duration;
         context.timingFunction = curve;

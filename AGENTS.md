@@ -9,7 +9,7 @@ In a paired workspace, consult `../PRODUCT.md` and `../DESIGN.md` when present. 
 ## qcode Editor and releases
 
 - Maintain the native editor in [apps/editor](apps/editor/README.md). qcode-ide is deprecated. Edit the patch and host sources here, never the generated engine in target. Keep upstream attribution and hashes with any dependency update.
-- Rune owns the macOS window. See [the loader](apps/desktop/src/workspace/system/editor.rs) and [title bar](apps/desktop/src/shell/view/titlebar.rs). Keep the switch on the right. Verify local project routing, keyboard focus, unsaved edits and Reduce Motion in both directions.
+- Rune owns the macOS window. See [the loader](apps/desktop/src/workspace/system/editor.rs) and [title bar](apps/desktop/src/shell/view/titlebar.rs). Keep the switch pinned to the right in both renderers using [shared metrics](apps/desktop/src/shell/view/switcher.rs). Crossfade in place without translating the title bar. Verify local project routing, keyboard focus, unsaved edits and Reduce Motion in both directions.
 - Run `apps/editor/build.sh` before launching an editor preview on Apple Silicon. Restart Desktop after rebuilding. Keep the [macOS exports](apps/desktop/assets/macos) in sync with QcodeIcon.icon for Finder and the Dock only. Keep the app icon out of all in-app surfaces. Use the dotted wordmark from [shared geometry](crates/opencode-ui/src/qcode_wordmark/geometry.rs).
 - For paired releases, match the Desktop manifest and lockfile to the CLI version, build the CLI first and run `apps/desktop/scripts/release-qcode.sh`. Verify the staged app and disk image before publishing. Keep CLI packages in the qcode repository.
 
