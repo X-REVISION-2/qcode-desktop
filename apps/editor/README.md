@@ -17,7 +17,7 @@ Use **Editor** at the right of the title bar or **⌥⌘A**. Check opening a loc
 
 ## Branding
 
-Desktop and Editor share [the wordmark grid](../../crates/opencode-ui/src/qcode_wordmark/geometry.rs). The [macOS catalog and icon](../desktop/assets/macos) are the compiled exports from qcode Desktop 1.5.2. Keep both together when updating [QcodeIcon.icon](../desktop/assets/QcodeIcon.icon). The editor build extracts the 256-pixel PNG from QcodeIcon.icns with iconutil. The legacy outline icon is a separate asset.
+Desktop and Editor share [the wordmark grid](../../crates/opencode-ui/src/qcode_wordmark/geometry.rs). The [macOS catalog and icon](../desktop/assets/macos) are the compiled exports from qcode Desktop 1.5.2. Keep both together when updating [QcodeIcon.icon](../desktop/assets/QcodeIcon.icon). Reserve the app icon for Finder and the Dock. Use the dotted wordmark by itself in the empty editor and text in the title bar. Keep all app icons out of the workbench, including tabs, menus and tooltips.
 
 ## Release
 

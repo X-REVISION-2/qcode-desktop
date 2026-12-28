@@ -12,8 +12,7 @@ export ZIG_GLOBAL_CACHE_DIR="$cache/zig-cache"
 export VSCODE_SRC="$cache/vscode-1.151.0"
 "$here/engine-deps.sh"
 geometry="$root/crates/opencode-ui/src/qcode_wordmark/geometry.rs"
-icon="$root/apps/desktop/assets/macos/QcodeIcon.icns"
-inputs=$(shasum -a 256 "$here"/*.sh "$here/engine.patch" "$here"/src/* "$geometry" "$icon")
+inputs=$(shasum -a 256 "$here"/*.sh "$here/engine.patch" "$here"/src/* "$geometry")
 if [[ $(cat engine/.inputs 2>/dev/null || true) != "$inputs" ]]; then
     mkdir -p engine
     git -C rscode archive HEAD native port registry | tar xf - -C engine
@@ -21,8 +20,6 @@ if [[ $(cat engine/.inputs 2>/dev/null || true) != "$inputs" ]]; then
     src=engine/native/crates/app/src
     mkdir -p "$src/brand"
     cp "$geometry" "$src/brand/"
-    iconutil --convert iconset --output "$cache/QcodeIcon.iconset" "$icon"
-    cp "$cache/QcodeIcon.iconset/icon_128x128@2x.png" "$src/qcode.png"
     cp "$here"/src/*.rs "$src/"
     clang -O2 -fobjc-arc -mmacosx-version-min=13 -c "$here/src/host.m" -o "$src/host.o"
     echo "$inputs" >engine/.inputs

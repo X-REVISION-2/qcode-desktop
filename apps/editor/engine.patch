@@ -10,15 +10,18 @@
      let vscode = emit_vscode_src();
      let src = vscode.join("src");
      println!("cargo::rerun-if-changed={}", src.join("vs").display());
-@@ -31,7 +34,6 @@
+@@ -30,10 +33,6 @@
+     }
      std::fs::write(Path::new(&std::env::var("OUT_DIR").unwrap()).join("nls_index.tsv"), index).unwrap();
      match std::env::var("CARGO_CFG_TARGET_OS").unwrap().as_str() {
-         "macos" => {
+-        "macos" => {
 -            embed_info_plist();
-             render_app_icons();
-         }
+-            render_app_icons();
+-        }
          "windows" => embed_windows_resources(&vscode),
-@@ -63,43 +65,14 @@
+         _ => {}
+     }
+@@ -63,47 +62,6 @@
      embed_resource::compile(&path, embed_resource::NONE).manifest_optional().unwrap();
  }
 
@@ -40,18 +43,15 @@
 -
 -/// port/AppIcon.icon, port/AppIconBars.icon and port/AppIconBarsCream.icon rendered by Icon Composer's ictool, light (`Default`) and `Dark`,
 -/// as `<icon>-<rendition>.png`: the Dock icons app_icon.rs sets. 412 px in a 512 px canvas, Apple's 824/1024 icon grid.
-+// Desktop owns the Dock icon. The workbench uses the same logo for all appearances.
- fn render_app_icons() {
+-fn render_app_icons() {
 -    let developer = std::process::Command::new("xcode-select").arg("-p").output().expect("xcode-select runs (Xcode installed)");
 -    let developer = String::from_utf8(developer.stdout).unwrap();
 -    let ictool = Path::new(developer.trim()).parent().unwrap().join("Applications/Icon Composer.app/Contents/Executables/ictool");
-+    let icon = manifest_dir().join("src/qcode.png");
-+    println!("cargo::rerun-if-changed={}", icon.display());
-     let out = std::env::var("OUT_DIR").unwrap();
-     for name in ["AppIcon", "AppIconBars", "AppIconBarsCream"] {
+-    let out = std::env::var("OUT_DIR").unwrap();
+-    for name in ["AppIcon", "AppIconBars", "AppIconBarsCream"] {
 -        let icon = manifest_dir().join(format!("../../../port/{name}.icon"));
 -        println!("cargo::rerun-if-changed={}", icon.display());
-         for rendition in ["Default", "Dark"] {
+-        for rendition in ["Default", "Dark"] {
 -            let png = Path::new(&out).join(format!("{name}-{rendition}.png"));
 -            let rendered = std::process::Command::new(&ictool)
 -                .arg(&icon)
@@ -62,10 +62,13 @@
 -                .expect("ictool runs (Xcode 26 or later)");
 -            let padded = std::process::Command::new("sips").args(["-p", "512", "512"]).arg(&png).stdout(std::process::Stdio::null()).status().unwrap();
 -            assert!(rendered.success() && padded.success(), "rendering {} ({rendition}) failed", icon.display());
-+            std::fs::copy(&icon, Path::new(&out).join(format!("{name}-{rendition}.png"))).unwrap();
-         }
-     }
- }
+-        }
+-    }
+-}
+-
+ /// The .ts files of `dir`, without tests and type declarations.
+ fn collect_ts(dir: &Path, files: &mut Vec<std::path::PathBuf>) {
+     let Ok(entries) = std::fs::read_dir(dir) else { return };
 --- a/native/crates/app/Cargo.toml
 +++ b/native/crates/app/Cargo.toml
 @@ -1,11 +1,13 @@
@@ -104,7 +107,27 @@
 
  /// commandCenterControl.ts's toolbar: the navigation buttons and the center.
  const COMMAND_CENTER: &str = "title-command-center";
-@@ -1600,10 +1600,26 @@
+@@ -393,10 +393,6 @@
+     /// The extension stores of `extensions.stores`.
+     pub(crate) stores: exthost::stores::Stores,
+     pub host_colors: themes::HostColorScheme,
+-    /// The Dock icon last set for `window.appIcon`; `None` is the bundle's, what the app starts with.
+-    pub app_icon: Option<&'static [u8]>,
+-    /// The update tooltip's logo, decoded once per `window.appIcon` look and appearance.
+-    pub app_logo: Arc<gpui::Image>,
+     /// `--wait` of command lines that opened files here, until their editors close.
+     wait_files: Vec<command_line::WaitFiles>,
+     /// When the window finished restoring (`LifecyclePhase.Restored`).
+@@ -920,8 +916,6 @@
+             skip_dialogs: false,
+             stores: exthost::stores::Stores::default(),
+             host_colors: themes::host_color_scheme(cx),
+-            app_icon: None,
+-            app_logo: themes::logo_image("default", false),
+             wait_files: Vec::new(),
+             restored_at: None,
+             unattended_restart_logged: String::new(),
+@@ -1600,10 +1594,26 @@
          self.color(if enabled { "commandCenter.foreground" } else { "disabledForeground" })
      }
 
@@ -131,20 +154,20 @@
          let command_center_visible = !compact && self.setting("window.commandCenter") != Value::Bool(false);
          match (command_center_visible, is_tahoe_or_newer()) {
              (true, _) => 35.,
-@@ -1705,6 +1721,12 @@
+@@ -1705,6 +1715,12 @@
                  title.child(title_bar_toolbar(command_center_bar, div().flex().items_center().min_w_0().children(items), cx)).child(div().w(px(6.)).flex_shrink_0())
              }
              false if native_title => title,
 +            false if crate::embedded::active() => {
 +                let title_text = self.window_title();
 +                let label = if title_text.is_empty() { "qcode Editor".to_owned() } else { format!("{title_text}  ·  qcode Editor") };
-+                title.gap(px(6.)).text_size(px(12.)).text_color(foreground).whitespace_nowrap().overflow_hidden()
-+                    .child(gpui::img(self.app_logo.clone()).size(px(18.)).flex_none()).child(label)
++                title.text_size(px(12.)).text_color(foreground).whitespace_nowrap().overflow_hidden()
++                    .child(label)
 +            }
              false => title.text_size(px(12.)).text_color(foreground).debug_selector(|| "window-title".into()).child(self.window_title()),
          });
          // On macOS a right-click or a Cmd+click on the title shows the title's own menu (titlebarPart.ts).
-@@ -1848,6 +1870,7 @@
+@@ -1848,6 +1864,7 @@
              actions.push(title_item(actions_bar, "more", more, cx));
          }
          let right = div()
@@ -152,7 +175,7 @@
              .flex_grow(1.)
              .flex_basis(px(0.))
              .pt(px(7.5 - lift))
-@@ -1863,7 +1886,8 @@
+@@ -1863,7 +1880,8 @@
                      .when(OS == Os::Windows, |actions| actions.occlude())
                      .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                      .when(!compact, |actions| actions.children(self.update_title_bar_entry(update_bar, !auxiliary, cx)))
@@ -162,7 +185,7 @@
              )
              // With the window controls drawn, the toolbar ends at their three 46px buttons. A child, not padding: with the
              // 0 flex basis a padding is the area's floor, so the right area would take that much more than the left and
-@@ -2519,16 +2543,12 @@
+@@ -2519,16 +2537,11 @@
          header_case(text, self.setting("workbench.experimental.modernUIUppercaseViewHeaders") == true, preserve_case)
      }
 
@@ -177,14 +200,13 @@
 -        };
 -        div().child(svg().external_path(letterpress_path()).size(px(size)).text_color(color))
 +        let width = size * 0.78;
-+        div().flex().flex_col().items_center().gap(px(15.)).py(px(16.))
-+            .child(gpui::img(self.app_logo.clone()).size(px(width * 0.36)))
++        div().flex().items_center().py(px(16.))
 +            .child(svg().data(crate::brand::WORDMARK.as_bytes()).w(px(width)).h(px(width / 4.))
 +                .text_color(self.color("foreground")).opacity(0.70))
      }
 
      fn status_bar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-@@ -2735,17 +2755,6 @@
+@@ -2735,17 +2748,6 @@
      false
  }
 
@@ -202,9 +224,41 @@
  /// CSS `text-transform: capitalize`, which modernUI fontRamp.css puts in place of the part titles' and the call stack
  /// session states' `uppercase`.
  fn capitalize_words(text: &str) -> String {
+--- a/native/crates/app/src/workbench/auxiliary_windows.rs
++++ b/native/crates/app/src/workbench/auxiliary_windows.rs
+@@ -319,7 +319,7 @@
+         cx.defer(move |cx| {
+             let titlebar = TitlebarOptions { title: None, appears_transparent: true, traffic_light_position: Some(point(px(10.), px(10.))) };
+             // window.ts `WindowMinimumSize`.
+-            let options = WindowOptions { window_background, window_bounds: Some(WindowBounds::Windowed(bounds)), titlebar: Some(titlebar), app_owns_titlebar_drag: true, window_min_size: Some(size(px(400.), px(270.))), app_id: crate::app_icon::window_app_id(), icon: crate::app_icon::window_icon(), window_decorations, ..Default::default() };
++            let options = WindowOptions { window_background, window_bounds: Some(WindowBounds::Windowed(bounds)), titlebar: Some(titlebar), app_owns_titlebar_drag: true, window_min_size: Some(size(px(400.), px(270.))), app_id: None, icon: None, window_decorations, ..Default::default() };
+             let opened = cx.open_window_sync(options, |window, cx| {
+                 let closing = workbench.clone();
+                 window.on_window_should_close(cx, move |_, cx| {
+--- a/native/crates/app/src/workbench/process_explorer.rs
++++ b/native/crates/app/src/workbench/process_explorer.rs
+@@ -118,8 +118,8 @@
+         titlebar: Some(TitlebarOptions { title: Some(localize_key(Some("vs/workbench/contrib/processExplorer/browser/processExplorerEditorInput#processExplorerInputName"), "Process Explorer").into()), appears_transparent: false, traffic_light_position: None }),
+         // `alwaysOnTop`: an NSPanel at the floating window level.
+         kind: WindowKind::Floating,
+-        app_id: crate::app_icon::window_app_id(),
+-        icon: crate::app_icon::window_icon(),
++        app_id: None,
++        icon: None,
+         ..Default::default()
+     };
+     let opened = cx.open_window_sync(options, |window, cx| {
 --- a/native/crates/app/src/main.rs
 +++ b/native/crates/app/src/main.rs
-@@ -142,6 +142,9 @@
+@@ -7,7 +7,6 @@
+
+ #[cfg_attr(not(test), expect(dead_code, reason = "the code action menu of milestone 13 is its first desktop caller"))]
+ mod action_list;
+-mod app_icon;
+ mod accessibility_signals;
+ mod anything_quick_access;
+ mod argv;
+@@ -142,6 +141,9 @@
  mod win32;
  mod windows_state;
  mod workbench;
@@ -214,7 +268,7 @@
  mod workspace_trust;
  #[cfg(target_os = "linux")]
  mod x11;
-@@ -187,6 +190,7 @@
+@@ -187,6 +189,7 @@
  use theme::load_theme;
  use workbench::Workbench;
 
@@ -222,7 +276,7 @@
  fn main() -> anyhow::Result<()> {
      perf::mark("code/didStartMain");
      let args: Vec<String> = std::env::args().collect();
-@@ -857,10 +861,13 @@
+@@ -857,10 +860,13 @@
      // desktop draws it under `native`).
      let titlebar = TitlebarOptions { title: None, appears_transparent: true, traffic_light_position: Some(point(px(10.), px(10.))) };
      let (display_id, window_bounds) = ui.and_then(|ui| windows_state::window_bounds(ui, cx)).map_or((None, default_bounds), |(display, bounds)| (Some(display), bounds));
@@ -233,10 +287,18 @@
      let window_min_size = Some(size(px(400.), px(270.)));
      // KWin's ext-background-effect draws the blur under the theme's translucent colors.
 -    let options = WindowOptions { window_background: theme.window_background(), window_bounds: Some(window_bounds), display_id, titlebar: Some(titlebar), app_owns_titlebar_drag: true, window_min_size, app_id: crate::app_icon::window_app_id(), icon: crate::app_icon::window_icon(), focus: !minimized, window_decorations: *window_decorations, ..Default::default() };
-+    let options = WindowOptions { window_background: theme.window_background(), window_bounds: Some(window_bounds), display_id, titlebar: Some(titlebar), app_owns_titlebar_drag: true, window_min_size, app_id: crate::app_icon::window_app_id(), icon: crate::app_icon::window_icon(), focus: !minimized && !embedded::active(), show: !embedded::active(), window_decorations: *window_decorations, ..Default::default() };
++    let options = WindowOptions { window_background: theme.window_background(), window_bounds: Some(window_bounds), display_id, titlebar: Some(titlebar), app_owns_titlebar_drag: true, window_min_size, app_id: None, icon: None, focus: !minimized && !embedded::active(), show: !embedded::active(), window_decorations: *window_decorations, ..Default::default() };
      (options, minimized, simple_full_screen)
  }
 
+@@ -916,7 +922,6 @@
+     perf::mark("code/didCreateWorkbench");
+     perf::mark("code/didCreateWorkbenchContributions/2");
+     cx.observe_window_appearance(window, |workbench, _, cx| workbench.host_color_scheme_changed(cx)).detach();
+-    workbench.sync_app_icon();
+     workbench.apply_proxy_settings();
+     let window_logs = exthost::session::window_logs_path(&user_data);
+     workbench.register_window_log(window_logs.join("renderer.log"));
 --- a/native/crates/app/src/workbench/menubar.rs
 +++ b/native/crates/app/src/workbench/menubar.rs
 @@ -197,6 +197,7 @@
@@ -247,16 +309,14 @@
          if self.installed_menubar.is_none() {
              return self.update_menubar(window, cx);
          }
---- a/native/crates/app/src/app_icon.rs
-+++ b/native/crates/app/src/app_icon.rs
-@@ -108,6 +108,7 @@
- /// Sets the Dock icon; `None` restores the bundle's.
- #[cfg(all(not(test), target_os = "macos"))]
- pub fn set(image: Option<&[u8]>) {
-+        if crate::embedded::active() { return; }
-     use objc2::AllocAnyThread;
-     let mtm = objc2::MainThreadMarker::new().expect("the Dock icon is set on the main thread");
-     let image = image.map(|png| {
+@@ -405,7 +406,6 @@
+             .flex()
+             .items_center()
+             .justify_center()
+-            .child(gpui::img(self.app_logo.clone()).size(px(16.)))
+             .when(close_on_double_click, |icon| {
+                 icon.occlude().on_mouse_down(MouseButton::Left, cx.listener(|workbench, event: &gpui::MouseDownEvent, window, cx| {
+                     cx.stop_propagation();
 --- a/native/crates/app/src/workbench/host.rs
 +++ b/native/crates/app/src/workbench/host.rs
 @@ -501,7 +501,7 @@
@@ -534,12 +594,112 @@
          unsafe {
 --- a/native/crates/app/src/workbench/editor_view.rs
 +++ b/native/crates/app/src/workbench/editor_view.rs
-@@ -1145,7 +1145,7 @@
+@@ -1143,9 +1143,8 @@
+         if document.scheme == super::extension_editor::EXTENSION_EDITOR_SCHEME {
+             return self.predefined_file_icon("extensions", line_height, foreground);
          }
-         // releaseNotesEditor.ts opens its webview with `Codicon.vscode`; the port draws its own logo (port/notes.md, Branding).
+-        // releaseNotesEditor.ts opens its webview with `Codicon.vscode`; the port draws its own logo (port/notes.md, Branding).
          if self.is_release_notes(&document.path) {
 -            return Some(div().flex().items_center().h(px(line_height)).child(gpui::svg().external_path(super::letterpress_path()).size(px(16.)).text_color(foreground)));
-+            return Some(div().flex().items_center().h(px(line_height)).child(gpui::img(self.app_logo.clone()).size(px(16.))));
++            return self.predefined_file_icon("file-text", line_height, foreground);
          }
          if document.scheme == TERMINAL_EDITOR_SCHEME {
              return self.terminal_editor_icon(editor, line_height, foreground);
+--- a/native/crates/app/src/workbench/themes.rs
++++ b/native/crates/app/src/workbench/themes.rs
+@@ -92,10 +92,6 @@
+     HostColorScheme { dark, high_contrast: crate::power::high_contrast() }
+ }
+
+-pub fn logo_image(look: &str, dark: bool) -> std::sync::Arc<gpui::Image> {
+-    std::sync::Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Png, crate::app_icon::logo(look, dark).to_vec()))
+-}
+-
+ /// themeConfiguration.ts `getColorThemeSettingId`: the setting that names the color theme for this host scheme.
+ pub fn color_theme_setting_id(settings: &Settings, host: HostColorScheme) -> &'static str {
+     let enabled = |key| settings.get_value(Some(key), &Default::default()) == Some(json!(true));
+@@ -603,22 +599,6 @@
+         drop(settings);
+         if restore {
+             self.restore_color_theme(cx);
+-        }
+-        self.sync_app_icon();
+-    }
+-
+-    /// The Dock icon for `window.appIcon` and the system appearance, set when it differs from the last one.
+-    pub fn sync_app_icon(&mut self) {
+-        let look = self.setting("window.appIcon");
+-        let bundled = crate::product::is_bundled(&self.app_root);
+-        let look = look.as_str().unwrap_or("default");
+-        let image = crate::app_icon::image(look, self.host_colors.dark, bundled);
+-        if image != self.app_icon {
+-            self.app_icon = image;
+-            crate::app_icon::set(image);
+-        }
+-        if self.app_logo.bytes() != crate::app_icon::logo(look, self.host_colors.dark) {
+-            self.app_logo = logo_image(look, self.host_colors.dark);
+         }
+     }
+
+--- a/native/crates/app/src/workbench/configuration.rs
++++ b/native/crates/app/src/workbench/configuration.rs
+@@ -280,9 +280,6 @@
+         if affects(change, "notebook.undoRedoPerCell") {
+             self.update_cell_undo_redo_comparison_key();
+         }
+-        if affects(change, "window.appIcon") {
+-            self.sync_app_icon();
+-        }
+         if affects(change, exthost::stores::SETTING) || affects(change, exthost::stores::SERVICE_URL_SETTING) {
+             self.stores_changed(cx);
+         }
+--- a/native/crates/app/src/workbench/update_title_bar.rs
++++ b/native/crates/app/src/workbench/update_title_bar.rs
+@@ -9,7 +9,7 @@
+ use std::time::Duration;
+
+ use gpui::{
+-    AnyElement, Animation, AnimationExt, Bounds, ClickEvent, Context, Div, Keystroke, Pixels, Rgba, Size, Window, canvas, div, img, linear_color_stop, linear_gradient,
++    AnyElement, Animation, AnimationExt, Bounds, ClickEvent, Context, Div, Keystroke, Pixels, Rgba, Size, Window, canvas, div, linear_color_stop, linear_gradient,
+     prelude::*, px, relative,
+ };
+ use serde_json::{Value, json};
+@@ -25,8 +25,6 @@
+ const WIDTH: f32 = 300.;
+ const PADDING: f32 = 6.;
+ const GAP: f32 = 12.;
+-/// `.product-info`: the gap between the logo and the details.
+-const LOGO_GAP: f32 = 12.;
+ const LINE: f32 = 19.;
+
+ #[derive(Default)]
+@@ -272,7 +270,7 @@
+         let product = crate::product::display_version();
+         let commit = crate::product::get("commit").as_str().unwrap_or_default().to_owned();
+         let update = update_of(&self.update_state);
+-        // `.product-details` takes the row's width beside the logo, and its rows wrap at a space there as in the browser.
++        // `.product-details` takes the row's width and its rows wrap at a space there as in the browser.
+         let mut details = div().flex_1().min_w_0().flex().flex_col().justify_center().child(div().mb(px(4.)).font_weight(gpui::FontWeight::SEMIBOLD).text_color(foreground).child(crate::product::name_long().to_owned()));
+         let mut details_height = LINE + 4.;
+         if !product.is_empty() {
+@@ -290,7 +288,7 @@
+             details = details.child(div().child(crate::nls::localize_args("vs/workbench/contrib/update/browser/updateTooltip#updateTooltip.releasedLabel", "Released {0}", &[&date])));
+             details_height += LINE;
+         }
+-        tooltip = tooltip.child(div().flex().gap(px(LOGO_GAP)).child(div().id("update-tooltip-logo").flex_none().size(px(48.)).p(px(5.)).role(gpui::Role::Image).aria_label(crate::product::name_long().to_owned()).child(img(self.app_logo.clone()).size_full())).child(details));
++        tooltip = tooltip.child(details);
+         height += GAP + details_height.max(48.);
+
+         if let Some(progress) = content.progress {
+@@ -570,9 +568,9 @@
+     }
+ }
+
+-/// The lines a version row wraps to beside the logo, its gap and the copy button, for the hover's placement.
++/// The lines a version row wraps to beside the copy button, for the hover's placement.
+ fn version_row_lines(label: &str, window: &Window) -> f32 {
+-    (text_width(label, false, window) / (WIDTH - 2. * PADDING - 48. - LOGO_GAP - 4. - 16.)).ceil().max(1.)
++    (text_width(label, false, window) / (WIDTH - 2. * PADDING - 4. - 16.)).ceil().max(1.)
+ }
+
+ /// updateUtils.ts `computeProgressPercent`.
