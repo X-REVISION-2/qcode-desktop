@@ -16,6 +16,12 @@ The new-session screen, home screen, and coding sessions, shown with sample data
 
 ![qcode Desktop coding session with sidebar navigation](docs/assets/qcode-sidebar.png)
 
+## Claude long-lived tokens
+
+Use a matching qcode server with Claude Code installed. Run `claude setup-token` in a terminal. In Desktop, open **Connect → Anthropic → Claude Agent → Claude long-lived token**, paste the token, and choose **Continue**. If you already have a Claude Agent account, choose **Add account** first. Select a Claude Agent model to use the connection.
+
+The connected server stores the token. You can also set `CLAUDE_CODE_OAUTH_TOKEN` in the server environment before launch. Saved connections take priority.
+
 ## Run from source
 
 Install the Rust toolchain specified by `rust-toolchain.toml` and the platform dependencies described in [the upstream README](docs/UPSTREAM-README.md), then run:
@@ -28,7 +34,9 @@ The app requires an OpenCode-compatible server. See the [upstream architecture](
 
 ## Editor on Apple Silicon
 
-Choose **Editor** on the right of the title bar or press **⌥⌘A**. qcode Editor opens the current session or draft’s local project inside the same macOS window. Without a local folder it opens an existing workspace or an empty editor. Remote project paths stay on the server. Select **qcode** or use the same shortcut to return. The views crossfade as you switch, keeping files, terminals, drafts and running sessions open. Reduce Motion makes the switch immediate.
+Choose **Editor** on the right of the title bar or press **⌥⌘A**. qcode Editor opens the current session or draft’s local project inside the same macOS window. Without a local folder it resumes the last editor workspace or opens an empty editor. Remote project paths stay on the server.
+
+Use **File → Open…** (**⌘O**) for files or folders, **File → Open Folder…** for a directory, or **File → Open Recent** to revisit a workspace. Select **qcode** or press **⌥⌘A** to return. Switching back to Editor from the same project keeps the folder you chose, including unsaved edits. Switching from a different local project opens that project. The views crossfade as you switch, keeping terminals, drafts and running sessions open. Reduce Motion makes the switch immediate.
 
 Desktop supplies the editor palette on each switch, including syntax colors. Select a theme other than Light Modern or Dark Modern in the editor to keep a separate palette. qcode Editor keeps its own settings, extensions and workspace trust decisions.
 

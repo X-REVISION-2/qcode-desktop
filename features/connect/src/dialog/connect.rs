@@ -28,7 +28,13 @@ pub(super) fn connect_transition(d: &Dialog, p: &Provider, step: &Step, (next, e
     if Some(&next) == step.connect() && complete.is_none() {
         return (d.clone(), out);
     }
-    let moved = with_step(d, p, step.with_connect(next.clone()));
+    // A token entry supersedes a timed-out local login, whose late result must not close the form.
+    let moved = match step {
+        Step::Claude { back, phase: ClaudePhase::TimedOut { .. }, .. } if super::entering_token(&next) => {
+            with_step(d, p, Step::Claude { back: *back, phase: ClaudePhase::Idle, connect: next.clone() })
+        }
+        _ => with_step(d, p, step.with_connect(next.clone())),
+    };
     if complete.is_none() {
         return (moved, out);
     }

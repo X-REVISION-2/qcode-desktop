@@ -14,7 +14,10 @@ pub(super) fn claude(d: &Dialog, p: &Provider, back: ReturnTo, phase: &ClaudePha
                 return same;
             }
             let check = d.attempt + 1;
-            let (next, effects) = conn::transition(connect, ConnEvent::MethodSelected(0));
+            let Some(login) = conn::catalog(connect).and_then(|c| c.methods.iter().position(|m| m.id.as_deref() == Some("claude-login"))) else {
+                return same;
+            };
+            let (next, effects) = conn::transition(connect, ConnEvent::MethodSelected(login));
             if next == *connect {
                 return same;
             }

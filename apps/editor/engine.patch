@@ -184,7 +184,7 @@
              .flex_grow(1.)
              .flex_basis(px(0.))
              .pt(px(7.5 - lift))
-@@ -1868,7 +1893,7 @@
+@@ -1868,10 +1893,22 @@
              // With the window controls drawn, the toolbar ends at their three 46px buttons. A child, not padding: with the
              // 0 flex basis a padding is the area's floor, so the right area would take that much more than the left and
              // push the center off the middle (titlebarpart.css gives both 20%).
@@ -192,8 +192,24 @@
 +            .child(div().flex_none().w(px(if windows_controls || linux_controls { 138. + 12. } else { reserve })));
          // titlebarPart.ts `updateStyles`: an auxiliary title bar keeps `titleBar.border` under the modern UI.
          let border = self.theme.color("titleBar.border").filter(|_| auxiliary);
-         let left = if OS == Os::Windows && !auxiliary && command_center_visible {
-@@ -1901,6 +1926,7 @@
+-        let left = if OS == Os::Windows && !auxiliary && command_center_visible {
++        let left = if crate::embedded::active() && !auxiliary {
++            // Use RSCode's custom menubar and overflow, leaving the macOS window buttons clear.
++            let inset = if crate::full_screen::is_full_screen(window) { px(0.) } else { px(84.) };
++            let workbench = cx.entity();
++            let menu_context = context.into_inner();
++            gpui::container_query(move |size, window, cx| {
++                workbench.update(cx, |workbench, cx| {
++                    let menu = workbench.custom_menubar(foreground, menu_context.as_ref(), Some(size.width - inset), window, cx);
++                    div().w_full().h_full().pl(inset).opacity(opacity).children(menu)
++                })
++            })
++            .flex_grow(1.).flex_basis(px(0.)).min_w(inset + px(36.)).h_full().into_any_element()
++        } else if OS == Os::Windows && !auxiliary && command_center_visible {
+             let workbench = cx.entity();
+             let min_width = self.title_bar_left_min_width(window);
+             let menu_context = context.into_inner();
+@@ -1901,6 +1938,7 @@
              .child(left)
              .child(center)
              .child(right)
@@ -201,7 +217,7 @@
              // titlebarPart.ts on Windows: the window controls at the right, and the rest of the bar Windows' caption,
              // which moves, snaps and maximizes the window.
              .when(windows_controls, |bar| {
-@@ -2519,16 +2545,11 @@
+@@ -2519,16 +2557,11 @@
          header_case(text, self.setting("workbench.experimental.modernUIUppercaseViewHeaders") == true, preserve_case)
      }
 
@@ -222,7 +238,7 @@
      }
 
      fn status_bar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-@@ -2735,17 +2756,6 @@
+@@ -2735,17 +2768,6 @@
      false
  }
 
@@ -293,7 +309,20 @@
  fn main() -> anyhow::Result<()> {
      perf::mark("code/didStartMain");
      let args: Vec<String> = std::env::args().collect();
-@@ -857,10 +861,13 @@
+@@ -561,8 +565,10 @@
+
+ /// `open_window` from a window's command: a failure is logged, the other windows stay.
+ pub(crate) fn open_window_or_log(request: WindowRequest, cx: &mut App) {
+-    if let Err(error) = open_window(request, cx) {
+-        eprintln!("[windows] opening a window: {error:#}");
++    match open_window(request, cx) {
++        Ok(handle) if embedded::active() => embedded::activate(handle, cx),
++        Ok(_) => {}
++        Err(error) => eprintln!("[windows] opening a window: {error:#}"),
+     }
+ }
+
+@@ -857,10 +863,13 @@
      // desktop draws it under `native`).
      let titlebar = TitlebarOptions { title: None, appears_transparent: true, traffic_light_position: Some(point(px(10.), px(10.))) };
      let (display_id, window_bounds) = ui.and_then(|ui| windows_state::window_bounds(ui, cx)).map_or((None, default_bounds), |(display, bounds)| (Some(display), bounds));
@@ -308,7 +337,7 @@
      (options, minimized, simple_full_screen)
  }
 
-@@ -916,7 +923,6 @@
+@@ -916,7 +925,6 @@
      perf::mark("code/didCreateWorkbench");
      perf::mark("code/didCreateWorkbenchContributions/2");
      cx.observe_window_appearance(window, |workbench, _, cx| workbench.host_color_scheme_changed(cx)).detach();
@@ -318,15 +347,46 @@
      workbench.register_window_log(window_logs.join("renderer.log"));
 --- a/native/crates/app/src/workbench/menubar.rs
 +++ b/native/crates/app/src/workbench/menubar.rs
-@@ -197,6 +197,7 @@
+@@ -197,6 +197,8 @@
      /// `updateMenubar`: `menuUpdater` updates the menu 200 ms later. Every render asks, so a frame does not build the
      /// menus again; the first menu, and the menu of a window come to the front, install at once.
      pub(super) fn schedule_menubar_update(&mut self, window: &Window, cx: &mut Context<Self>) {
-+        if crate::embedded::active() { return; }
++        if crate::embedded::active() && cx.active_window() != Some(window.window_handle()) { return; }
++        if crate::embedded::active() && !crate::embedded::has_menu() { self.installed_menubar = None; }
          if self.installed_menubar.is_none() {
              return self.update_menubar(window, cx);
          }
-@@ -405,7 +406,6 @@
+@@ -216,12 +218,16 @@
+     pub(super) fn update_menubar(&mut self, window: &Window, cx: &mut Context<Self>) {
+         // The application menu is the focused window's (menubar.ts `onDidChangeWindowFocus`); a window in the
+         // background installs its menu again once it comes to the front.
++        // A delayed render of a parked workbench must never replace Desktop's menus.
++        if crate::embedded::active() && cx.active_window() != Some(window.window_handle()) {
++            return;
++        }
+         if !window.is_window_active() && cx.windows().len() > 1 {
+             self.installed_menubar = None;
+             return;
+         }
+         let menubar = self.menubar(window);
+         if self.installed_menubar.as_ref() == Some(&menubar) {
+             return;
+         }
+         let (menus, key_equivalents) = native_menus(&menubar, cx);
+@@ -230,7 +236,11 @@
+         cx.set_menus(menus);
+         // AppKit retitles the app menu's first "Preferences" item to "Settings…" on a later main-queue turn.
+         #[cfg(target_os = "macos")]
+-        cx.spawn(async |_, _| fix_up_app_kit_menus()).detach();
++        cx.spawn(async |_, _| {
++            if !crate::embedded::active() || crate::embedded::has_menu() {
++                fix_up_app_kit_menus();
++            }
++        }).detach();
+         self.installed_menubar = Some(menubar);
+     }
+
+@@ -405,7 +415,6 @@
              .flex()
              .items_center()
              .justify_center()
@@ -336,7 +396,33 @@
                      cx.stop_propagation();
 --- a/native/crates/app/src/workbench/host.rs
 +++ b/native/crates/app/src/workbench/host.rs
-@@ -501,7 +501,7 @@
+@@ -315,7 +315,11 @@
+                 let Some(handle) = self.quick_inputs.get(id).and_then(|input| input.selected_handles().first().copied()) else { return };
+                 self.hide_quick_input_by_id(id, window, cx);
+                 let target = windows[handle as usize];
+-                cx.defer(move |cx| _ = target.update(cx, |_, window, _| window.activate_window()));
++                if crate::embedded::active() {
++                    crate::embedded::activate(target, cx);
++                } else {
++                    cx.defer(move |cx| _ = target.update(cx, |_, window, _| window.activate_window()));
++                }
+             }
+             Event::TriggerItemButton(handle, _, _) => {
+                 if let Some(input) = self.quick_inputs.get_mut(id) {
+@@ -488,7 +492,11 @@
+                 // compositor no longer maps: activating it alone shows nothing,
+                 // so force a redraw first.
+                 window.refresh();
+-                window.activate_window();
++                if crate::embedded::active() {
++                    crate::embedded::activate(handle, cx);
++                } else {
++                    window.activate_window();
++                }
+             })),
+             #[cfg(not(test))]
+             None => open_window_or_log(request, cx),
+@@ -501,7 +509,7 @@
 
  /// windowsMainService.ts `findWindowOnWorkspaceOrFolder`: the window, other than `skip`, whose folder or
  /// workspace file is `location`.
@@ -376,6 +462,15 @@
          // The listener accepts exactly one connection. Remove its name even when spawn or the handshake failed.
 --- a/native/vendor/gpui-fast/crates/gpui_platform_macos/src/platform.rs
 +++ b/native/vendor/gpui-fast/crates/gpui_platform_macos/src/platform.rs
+@@ -461,7 +461,7 @@
+                     match menu_type {
+                         SystemMenuType::Services => {
+                             let app: *mut AnyObject = msg_send![APP_CLASS, sharedApplication];
+-                            let _: () = msg_send![app, setServicesMenu: &*item];
++                            let _: () = msg_send![app, setServicesMenu: &*submenu];
+                         }
+                     }
+
 @@ -520,6 +520,11 @@
      }
 
@@ -388,15 +483,36 @@
          let mut state = self.0.lock();
          if state.headless {
              drop(state);
-@@ -1137,6 +1142,7 @@
+@@ -1137,12 +1142,25 @@
      }
 
      fn set_menus(&self, menus: Vec<Menu>, keymap: &Keymap) {
-+        if !self.0.lock().application_created { return; }
++        unsafe extern "C" {
++            fn qcode_menu_responder(class: *const AnyClass) -> *mut AnyObject;
++        }
          unsafe {
              let app: *mut AnyObject = msg_send![APP_CLASS, sharedApplication];
              let mut state = self.0.lock();
-@@ -1154,6 +1160,7 @@
+-            let actions = &mut state.menu_actions;
+-            let delegate: *mut AnyObject = msg_send![app, delegate];
+-            let menu = self.create_menu_bar(&menus, delegate, actions, keymap);
++            let delegate: *mut AnyObject = if state.application_created {
++                msg_send![app, delegate]
++            } else {
++                // The embedder retains this responder for the lifetime of the platform.
++                let responder = qcode_menu_responder(APP_DELEGATE_CLASS);
++                if responder.is_null() { return; }
++                mac_platform_ivar(&*responder).load_ptr::<*mut c_void>(&*responder)
++                    .write(self as *const Self as *mut c_void);
++                // No Dock menu shares the embedded action table.
++                state.menu_actions.clear();
++                responder
++            };
++            let menu = self.create_menu_bar(&menus, delegate, &mut state.menu_actions, keymap);
+             drop(state);
+             let _: () = msg_send![app, setMainMenu: &*menu];
+         }
+@@ -1154,6 +1172,7 @@
      }
 
      fn set_dock_menu(&self, menu: Vec<MenuItem>, keymap: &Keymap) {
@@ -448,7 +564,26 @@
      }
 
      fn window_bounds(&self) -> WindowBounds {
-@@ -1827,7 +1832,7 @@
+@@ -1450,9 +1455,17 @@
+     }
+
+     pub(crate) fn active_window() -> Option<AnyWindowHandle> {
++        unsafe extern "C" {
++            fn qcode_backing_window() -> *mut AnyObject;
++        }
+         unsafe {
+             let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+-            let main_window: *mut AnyObject = msg_send![app, mainWindow];
++            let backing = qcode_backing_window();
++            let main_window: *mut AnyObject = if backing.is_null() {
++                msg_send![app, mainWindow]
++            } else {
++                backing
++            };
+             if main_window.is_null() {
+                 return None;
+             }
+@@ -1827,7 +1840,7 @@
          let position = self
              .0
              .lock()
@@ -457,7 +592,7 @@
              .mouseLocationOutsideOfEventStream();
          convert_mouse_position(position, self.content_size().height)
      }
-@@ -1929,6 +1934,7 @@
+@@ -1929,6 +1942,7 @@
 
      fn activate(&self) {
          let lock = self.0.lock();
@@ -465,7 +600,7 @@
          let window = lock.native_window;
          let view = lock.native_view.as_ptr();
          let closed = lock.closed.clone();
-@@ -1964,7 +1970,7 @@
+@@ -1964,7 +1978,7 @@
      }
 
      fn is_active(&self) -> bool {
@@ -474,7 +609,7 @@
      }
 
      fn visibility(&self) -> WindowVisibility {
-@@ -3378,7 +3384,7 @@
+@@ -3378,7 +3392,7 @@
 
  fn visibility(state: &MacWindowState) -> WindowVisibility {
      let is_visible = state
@@ -483,7 +618,7 @@
          .occlusionState()
          .contains(NSWindowOcclusionState::Visible);
      if is_visible {
-@@ -3610,7 +3616,7 @@
+@@ -3610,7 +3624,7 @@
      let signal_at = PlatformFrameSignal::capture(gpui_scheduler::Instant::now);
      let window_state = unsafe { get_window_state(this) };
      let lock = window_state.lock();

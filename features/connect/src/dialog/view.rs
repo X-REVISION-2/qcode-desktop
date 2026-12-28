@@ -50,6 +50,8 @@ pub fn body(d: &Dialog) -> Body {
             Body::Accounts { can_add, identity }
         }
         _ if matches!(p.step.connect(), Some(Conn::Failed(..))) => Body::Screen(Screen::Failed),
+        // Keep Claude's confirmation phase after the secure entry, as in providers/connect/dialog-machine.ts.
+        Step::Claude { connect, .. } if super::entering_token(connect) => Body::Screen(Screen::Key),
         Step::Claude { phase, connect, .. } => Body::Claude {
             checking: claude_checking(phase, connect),
             can_check: !matches!(connect, Conn::Loading { .. }),

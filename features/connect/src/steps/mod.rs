@@ -37,6 +37,7 @@ pub fn inputs_id(d: &Dialog) -> String {
         Step::Models => "models".to_owned(),
         Step::Accounts { .. } => "accounts".to_owned(),
         s => match s.connect() {
+            Some(Conn::Connected(_, conn::Signin::Key(_))) if p.id == dialog::CLAUDE => "connected".to_owned(),
             Some(Conn::Form(_, f)) => format!("form:{}", f.key()),
             Some(c) => format!("{:?}:{}", conn::screen(c), conn::sel(c).map_or(0, |s| s.method)),
             None => String::new(),
@@ -377,8 +378,9 @@ fn build_no_models_layout(p: &Pal, pending: bool, open_again: Option<El>, refres
 }
 
 fn claude<H: ConnectHost + 'static>(s: &H, p: &Pal, checking: bool, can_check: bool, timed_out: bool) -> El {
-    let problem = catalog::integration_of(s, crate::connect_dir(s), dialog::CLAUDE)
-        .and_then(|i| i.accounts().first().and_then(|a| a.status.clone()));
+    let active = catalog::integration_of(s, crate::connect_dir(s), dialog::CLAUDE)
+        .and_then(|i| i.connections.iter().find(|a| a.credential));
+    let problem = active.and_then(|a| a.status.clone());
     let words = problem
         .as_ref()
         .map(|st| st.message.clone())
@@ -404,7 +406,7 @@ fn claude<H: ConnectHost + 'static>(s: &H, p: &Pal, checking: bool, can_check: b
         None,
         "claude auth login".into(),
     ));
-    let again = crate::accounts_of(s, dialog::CLAUDE).count > 0;
+    let again = active.is_some_and(|a| a.method == "external");
     let url = problem.and_then(|st| st.url).unwrap_or_else(|| "https://code.claude.com/docs/en/setup".into());
     let install = ui::button(opencode_i18n::t!("provider.connect.claudeAgent.install"), ButtonVariant::Ghost)
         .on_press(move |s: &mut H, tx: &mut Tx| open_url(s, &url, tx))
@@ -423,13 +425,24 @@ fn claude<H: ConnectHost + 'static>(s: &H, p: &Pal, checking: bool, can_check: b
             .build(&kit(p))
             .key("connect-submit"), !can_check)
     };
-    e.child(ui::step_actions().child(install).child(primary))
+    // Extend ClaudeAgentSetup (packages/app/src/providers/connect/dialog.tsx) only on servers offering token entry.
+    let token = conn::catalog(current(s)).and_then(|c| {
+        let (index, method) = c.methods.iter().enumerate().find(|(_, m)| m.kind == MethodKind::Key)?;
+        Some(
+            ui::button(method.title(), ButtonVariant::Ghost)
+                .disabled(checking)
+                .on_press(move |s: &mut H, tx: &mut Tx| input(s, Input::MethodSelected(index), tx))
+                .build(&kit(p))
+                .key("claude-token"),
+        )
+    });
+    e.child(ui::step_actions().flex_wrap().child(install).children(token).child(primary))
 }
 
 fn trigger_claude_check(host: &mut dyn ConnectHost, tx: &mut Tx) {
     tx.instant();
     let replacing = catalog::integration_of(host, crate::connect_dir(host), dialog::CLAUDE)
-        .map(|i| i.accounts().iter().map(|a| a.id.clone()).collect())
+        .map(|i| i.accounts().iter().filter(|a| a.method == "external").map(|a| a.id.clone()).collect())
         .unwrap_or_default();
     crate::connect_event(host, Event::ClaudeCheck { replacing }, tx);
 }

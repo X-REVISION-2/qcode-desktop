@@ -20,7 +20,6 @@ pub fn desktop(data: &Path, palette: &Value) -> io::Result<()> {
                 "workbench.iconTheme": "vs-seti",
                 "workbench.tree.indent": 12,
                 "workbench.editor.tabSizing": "shrink",
-                "window.commandCenter": false,
                 "window.title": "${activeEditorShort}${separator}${rootName}",
                 "editor.fontFamily": "IBM Plex Mono, Menlo, monospace",
                 "editor.fontSize": 13,

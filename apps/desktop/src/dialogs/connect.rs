@@ -457,12 +457,16 @@ mod scenes {
     }
 
     /// Anthropic and Claude Agent, both still to connect: the list shows one row for the two.
-    fn anthropic_and_claude(s: &mut App) {
+    fn anthropic_and_claude(s: &mut App) -> Rc<Catalog> {
         use opencode_feature_connect::seed_catalogs;
         use opencode_kit::integration::Integration;
         let claude = Method { kind: MethodKind::External, id: Some("claude-login".into()), label: Some("Claude Agent".into()), form: vec![] };
-        let integration = |id: &str, name: &str, method| Integration { id: id.into(), name: name.into(), methods: vec![method], ..Default::default() };
-        seed_catalogs(s, vec![integration("anthropic", "Anthropic", api_key_method()), integration("claude-agent", "Claude Agent", claude)], vec![]);
+        let token = Method { kind: MethodKind::Key, id: None, label: Some("Claude long-lived token".into()), form: vec![] };
+        let agent = Integration { id: "claude-agent".into(), name: "Claude Agent".into(), methods: vec![claude, token], ..Default::default() };
+        let api = Integration { id: "anthropic".into(), name: "Anthropic".into(), methods: vec![api_key_method()], ..Default::default() };
+        let methods = agent.connect_methods();
+        seed_catalogs(s, vec![api, agent], vec![]);
+        Rc::new(Catalog { integration: None, methods })
     }
 
     rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
@@ -473,6 +477,10 @@ mod scenes {
         ("connect-group", |s| {
             anthropic_and_claude(s);
             super::open(s, Some("anthropic"), false, &mut rune::Tx::default());
+        }),
+        ("connect-claude", |s| {
+            let connect = State::Choosing { attempt: 1, catalog: anthropic_and_claude(s) };
+            super::preview_step(s, "claude-agent", Step::Claude { back: ReturnTo::Picker, phase: super::dialog::ClaudePhase::Idle, connect });
         }),
         ("connect-models", single_models),
         ("connect-models-multi", multi_models),

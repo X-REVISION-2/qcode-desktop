@@ -9,14 +9,61 @@ static Mode mode;
 static NSView *editor;
 static __weak NSResponder *previous;
 static NSView *parent;
+static NSURL *desktopDocument;
+static BOOL desktopEdited;
 static BOOL reduced;
 static NSUInteger transition;
+
+// GPUI normally installs its own application delegate. Give its menu actions
+// a responder only in the mounted view's chain so sheets retain native editing.
+static NSResponder *menuResponder;
+static NSMenu *desktopMenu, *desktopWindows, *desktopServices;
+
+void *qcode_backing_window(void) {
+    return editor && editor.window == NSApp.mainWindow ? (__bridge void *)parent.window : NULL;
+}
+
+bool qcode_has_menu(void) {
+    return menuResponder && editor.nextResponder == menuResponder;
+}
+
+void *qcode_menu_responder(Class responderClass) {
+    if (!qcode_backing_window()) return NULL;
+    if (!menuResponder) menuResponder = [responderClass new];
+    if (!qcode_has_menu()) {
+        desktopMenu = NSApp.mainMenu;
+        desktopWindows = NSApp.windowsMenu;
+        desktopServices = NSApp.servicesMenu;
+        menuResponder.nextResponder = editor.nextResponder;
+        editor.nextResponder = menuResponder;
+    }
+    return (__bridge void *)menuResponder;
+}
+
+static void restoreMenus(void) {
+    if (!qcode_has_menu()) return;
+    editor.nextResponder = menuResponder.nextResponder;
+    menuResponder.nextResponder = nil;
+    NSApp.mainMenu = desktopMenu;
+    NSApp.windowsMenu = desktopWindows;
+    NSApp.servicesMenu = desktopServices;
+    desktopMenu = desktopWindows = desktopServices = nil;
+}
 
 static void detach(void) {
     if (!editor) return;
     ++transition;
     mode = Desktop;
-    [editor.window makeFirstResponder:previous ?: editor.superview];
+    restoreMenus();
+    // RSCode updates the represented file and dirty dot only when they change.
+    // Park both with the view so each workbench resumes its own document.
+    NSWindow *host = editor.window;
+    parent.window.representedURL = host.representedURL;
+    parent.window.documentEdited = host.documentEdited;
+    host.representedURL = desktopDocument;
+    host.documentEdited = desktopEdited;
+    desktopDocument = nil;
+    [host makeFirstResponder:previous ?: editor.superview];
     [editor removeFromSuperview];
     [parent addSubview:editor];
     [parent.window.delegate windowDidResignKey:[NSNotification notificationWithName:NSWindowDidResignKeyNotification object:parent.window]];
@@ -47,8 +94,7 @@ void qcode_hide(void) {
     animate(NO);
 }
 
-bool qcode_mount(void *raw, bool reduceMotion) {
-    NSWindow *host = NSApp.keyWindow ?: NSApp.mainWindow;
+static bool mountView(NSWindow *host, void *raw, bool reduceMotion) {
     if (!host.contentView || !raw) return false;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
@@ -59,13 +105,16 @@ bool qcode_mount(void *raw, bool reduceMotion) {
         [center addObserverForName:NSWindowDidResignKeyNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
             if (note.object == editor.window) [parent.window.delegate windowDidResignKey:note];
         }];
+        [center addObserverForName:NSWindowDidResignMainNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
+            if (note.object == editor.window) restoreMenus();
+        }];
         [center addObserverForName:NSWindowWillCloseNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
             if (note.object == editor.window) {
                 qcode_backup();
                 detach();
             }
         }];
-        [center addObserverForName:NSApplicationWillTerminateNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
+        [center addObserverForName:NSApplicationWillTerminateNotification object:nil queue:nil usingBlock:^(NSNotification * __unused note) {
             qcode_backup();
         }];
         [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *event) {
@@ -84,6 +133,10 @@ bool qcode_mount(void *raw, bool reduceMotion) {
     reduced = reduceMotion;
     editor = (__bridge NSView *)raw;
     parent = editor.superview;
+    desktopDocument = host.representedURL;
+    desktopEdited = host.documentEdited;
+    host.representedURL = parent.window.representedURL;
+    host.documentEdited = parent.window.documentEdited;
     editor.frame = host.contentView.bounds;
     editor.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     editor.alphaValue = 0;
@@ -93,4 +146,14 @@ bool qcode_mount(void *raw, bool reduceMotion) {
     [editor setNeedsDisplay:YES];
     animate(YES);
     return true;
+}
+
+bool qcode_mount(void *raw, bool reduceMotion) {
+    return mountView(NSApp.keyWindow ?: NSApp.mainWindow, raw, reduceMotion);
+}
+
+bool qcode_switch(void *raw) {
+    if (mode != Editing && mode != Entering) return false;
+    if (editor == (__bridge NSView *)raw) return true;
+    return mountView(editor.window, raw, reduced);
 }

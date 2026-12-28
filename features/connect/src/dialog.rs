@@ -302,6 +302,10 @@ pub enum BackTarget {
     Picker,
 }
 
+fn entering_token(connect: &Conn) -> bool {
+    conn::screen(connect) == conn::Screen::Key && !matches!(connect, Conn::Connected(..))
+}
+
 /// Where Back goes from the step; none when there's nowhere to go.
 pub fn back_target(d: &Dialog) -> Option<BackTarget> {
     let p = d.provider.as_ref()?;
@@ -310,6 +314,7 @@ pub fn back_target(d: &Dialog) -> Option<BackTarget> {
         Step::Models => None,
         Step::Accounts { .. } => picker,
         Step::NoModels { .. } => Some(BackTarget::Methods),
+        Step::Claude { connect, .. } if entering_token(connect) => Some(BackTarget::Methods),
         Step::Claude { back, .. } => {
             if *back == ReturnTo::Accounts && p.accounts.count > 0 {
                 Some(BackTarget::Accounts)
@@ -340,6 +345,7 @@ fn back(d: &Dialog, p: &Provider) -> Transition {
     let effects = wrap(d.session, &p.id, effects);
     let step = match target {
         BackTarget::Accounts => Step::Accounts { action: AccountAction::Idle, connect: next },
+        BackTarget::Methods if p.id == CLAUDE => fresh(CLAUDE, p.step.back(), next),
         _ => Step::Connect {
             back: if matches!(p.step, Step::Accounts { .. }) { ReturnTo::Picker } else { p.step.back() },
             copied: None,

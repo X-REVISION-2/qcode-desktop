@@ -224,6 +224,19 @@ fn build_entry_form_layout(p: &Pal, label: String, field: El, error: Option<Stri
 
 pub(super) fn key<H: ConnectHost + 'static>(s: &H, p: &Pal) -> El {
     let c = current(s);
+    if provider_id(s) == crate::dialog::CLAUDE && let Some(method) = conn::method(c) {
+        let label = method.title();
+        let error = match c {
+            Conn::Entering(_, _, Some(conn::EntryError::Required)) => Some(opencode_i18n::t!("provider.connect.form.required").into()),
+            _ => entry_error(c, false),
+        };
+        return col()
+            .key("connect-claude-token")
+            .px(8.0)
+            .gap(20.0)
+            .child(copy_field::<H>(p, "claude-token-command", Some(opencode_i18n::t!("provider.connect.claudeAgent.signIn.command")), None, None, "claude setup-token".into()))
+            .child(entry_form(s, p, label, "sk-ant-oat…", error, conn::submitting(c), true, false, None));
+    }
     let name = crate::provider_name(s, &provider_id(s));
     col()
         .key("connect-key")
